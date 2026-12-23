@@ -70,6 +70,8 @@ restore() { # id result
 		"$REBOOT"
 		return 1
 	fi
+	# OPNsense remembers its list of devices for a minute, and refuses to change a VLAN that isn't on it.
+	timeout 20 configctl -f interface list assign-opts >/dev/null 2>&1
 	finish "$1" "$2"
 	log "Change $1 is taken back"
 }
