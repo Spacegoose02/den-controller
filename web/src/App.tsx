@@ -81,10 +81,10 @@ export function App() {
 
 function VaultDialog({ first, done }: { first: boolean; done: (ok: boolean) => void }) {
   return (
-    <Dialog title={first ? 'Protect your controls' : 'Unlock your controls'} onClose={() => done(false)}>
+    <Dialog title={first ? 'Protect your vault' : 'Unlock your vault'} onClose={() => done(false)}>
       <p>{first
         ? "Everything that can change a system is locked with a passphrase that only you know. Choose it now, and keep it in your password manager."
-        : 'Enter your vault passphrase. Controls then stay open for 15 minutes.'}</p>
+        : 'Enter your vault passphrase. The vault then stays open for 15 minutes.'}</p>
       <PassphraseForm first={first} done={() => done(true)} cancel={() => done(false)} />
     </Dialog>
   )

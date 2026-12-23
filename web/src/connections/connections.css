@@ -1,0 +1,22 @@
+.conn-item { flex-wrap: wrap; }
+.field textarea.conn-key {
+  width: 100%; padding: 8px 12px; resize: vertical; font: 14px/1.4 var(--font-mono); overflow-wrap: anywhere; color: var(--text); background: var(--surface-2);
+  border: var(--border-width) var(--border-style) var(--border); border-radius: var(--radius-sm);
+}
+.field textarea.conn-key::placeholder { color: var(--text-muted); opacity: 1; }
+
+nav.conn-crumbs { flex: none; gap: 0; }
+nav.conn-crumbs a { flex: none; flex-direction: row; min-height: 36px; padding: 0 6px; font-size: 1em; color: var(--text); text-decoration: underline; overflow-wrap: anywhere; }
+nav.conn-crumbs a[aria-current] { background: none; box-shadow: none; text-decoration: none; }
+nav.conn-crumbs a + a::before { content: "/"; margin-right: 6px; color: var(--text-muted); font-weight: 400; }
+.conn-name { display: inline-flex; gap: 8px; align-items: baseline; }
+.conn-name svg { align-self: center; }
+
+/* The padding is on the card, so that the terminal's own box is its real size. */
+.card.conn-term { padding: 8px; background-image: none; }
+.card.conn-term > div { display: block; padding: 0; height: max(280px, calc(100dvh - 330px)); }
+.conn-term .xterm-viewport { background-color: transparent !important; }
+.conn-keys { display: none; }
+.conn-keys .btn { min-width: 44px; padding: 0 10px; }
+.conn-help { font-size: .9em; }
+@media (pointer: coarse) { .conn-keys { display: flex; } }
