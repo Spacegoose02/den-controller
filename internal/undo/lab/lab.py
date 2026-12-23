@@ -4,8 +4,9 @@
 It runs on a computer with one network card in the firewall's LAN, called lan, and one in its WAN, called wan:
   lab.py prepare            sets both sides up and installs the helper
   lab.py test [times]       runs every test
+  lab.py paste [times]      finds out how a long paste survives root's terminal
 """
-import base64, html.parser, http.cookiejar, json, os, re, shlex, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import base64, hashlib, html.parser, http.cookiejar, json, os, re, select, shlex, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 FW, OUTSIDE = "192.168.1.1", "192.0.2.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -364,10 +365,61 @@ def test(times):
     print("FAILED:" if bad else "All passed:", f"{bad} of {times * 9} failed")
 
 
+def type_in(text, done, limit=10):
+    """Pastes text at once at root's prompt. Returns what the terminal showed, and whether it needed another Enter."""
+    p = subprocess.Popen(["ssh", "-tt", *SSH, "-o", "BatchMode=yes", "root@" + FW, "/bin/csh"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    seen, sent, nudged, last = b"", False, False, time.time()
+    while time.time() - last < limit:
+        if select.select([p.stdout], [], [], 0.5)[0]:
+            b = os.read(p.stdout.fileno(), 4096)
+            if not b:
+                break
+            seen, last = seen + b, time.time()
+        if not sent and (b"# " in seen or b"% " in seen):
+            p.stdin.write(text.encode())
+            p.stdin.flush()
+            sent, seen = True, b""
+        if sent and done in seen:
+            break
+        if sent and not nudged and time.time() - last > limit - 4:
+            nudged, last = True, time.time()
+            p.stdin.write(b"\n")
+            p.stdin.flush()
+    p.kill()
+    p.wait()
+    return seen, nudged
+
+
+def paste(times):
+    def lines(text, n):
+        return "".join(text[i:i + n] + "\n" for i in range(0, len(text), n))
+
+    for name, make in {
+        "64 a line": lambda t: "openssl base64 -d > /root/lab-paste << END\n" + lines(t, 64) + "END\n",
+        "500 a line": lambda t: "fold -w 64 << END | openssl base64 -d > /root/lab-paste\n" + lines(t, 500) + "END\n",
+        "900 a line": lambda t: "fold -w 64 << END | openssl base64 -d > /root/lab-paste\n" + lines(t, 900) + "END\n",
+    }.items():
+        good = nudges = 0
+        t0 = time.time()
+        for _ in range(times):
+            data = os.urandom(4000)
+            want = hashlib.sha256(data).hexdigest()
+            # The answer is put together by the shell, so that the echo of the command doesn't count.
+            out, nudged = type_in(make(base64.b64encode(data).decode()) + "openssl dgst -sha256 /root/lab-paste | sed 's/^/ARRI''VED /'; rm /root/lab-paste\n", b"ARRIVED")
+            ok = want.encode() in out
+            good += ok
+            nudges += nudged
+            if not ok:
+                print(f"  {name}: lost after {len(out)} characters shown, extra Enter: {nudged}, end: {out[-90:]!r}", flush=True)
+        print(f"{name}: {good} of {times} arrived, {nudges} needed another Enter, {(time.time() - t0) / times:.1f} s each", flush=True)
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["prepare"]:
         prepare()
     elif sys.argv[1:2] == ["test"]:
         test(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
+    elif sys.argv[1:2] == ["paste"]:
+        paste(int(sys.argv[2]) if len(sys.argv) > 2 else 20)
     else:
         print(__doc__)
