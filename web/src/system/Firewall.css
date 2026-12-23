@@ -8,3 +8,4 @@
   .fw-add .btn { margin-top: 0; }
 }
 .fw-name, .fw-what { display: block; overflow-wrap: anywhere; }
+.fw-flip { white-space: nowrap; }

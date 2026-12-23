@@ -81,7 +81,7 @@ function Firewall({ s }: { s: System }) {
             clear()
             setAsk({
               title: `Turn ${r.on ? 'off' : 'on'} “${r.name}”?`,
-              text: `This rule ${r.action === 'pass' ? 'allows' : 'blocks'} traffic ${r.what}, on ${r.where}. ${r.on ? 'Without it, the rules below it decide.' : 'It counts before the rules below it.'}`,
+              text: `This rule ${r.action === 'pass' ? 'allows' : 'blocks'} ${r.what}, on ${r.where}. ${r.on ? 'Without it, the rules below it decide.' : 'It counts before the rules below it.'}`,
               button: r.on ? 'Turn off' : 'Turn on', change: { do: r.on ? 'off' : 'on', rule: r.id },
             })
           }} />
@@ -158,7 +158,7 @@ function Rules({ rules, locked, doing, error, flip }: { rules: Rule[]; locked: b
             <tr key={r.id}>
               <td><b className="fw-name">{r.name}</b><span className="m fw-what">{r.action === 'pass' ? 'Allows' : r.action === 'reject' ? 'Refuses' : 'Blocks'} {r.name === r.what ? 'this' : r.what} on {r.where}</span></td>
               <td>{r.on ? <Tag tone="ok">On</Tag> : <Tag tone="idle">Off</Tag>}</td>
-              <td className="r"><Button disabled={locked} aria-label={`Turn ${r.on ? 'off' : 'on'} ${r.name}`} onClick={() => flip(r)}>{r.on ? 'Turn off' : 'Turn on'}</Button></td>
+              <td className="r fw-flip"><Button disabled={locked} aria-label={`Turn ${r.on ? 'off' : 'on'} ${r.name}`} onClick={() => flip(r)}>{r.on ? 'Turn off' : 'Turn on'}</Button></td>
             </tr>
           ))}</tbody>
         </table>

@@ -200,7 +200,7 @@ func opnFirewall(ctx context.Context, c *Client) (*FirewallState, error) {
 		s.Rules = append(s.Rules, r.rule())
 	}
 	if old > 0 {
-		s.Notes = append(s.Notes, fmt.Sprintf("OPNsense keeps %d more in its old format, which can't be switched from here.", old))
+		s.Notes = append(s.Notes, fmt.Sprintf("OPNsense keeps rules in its old format too (%d), which can't be switched from here.", old))
 	}
 	return s, nil
 }
