@@ -25,8 +25,13 @@ reply() { printf '{%s}\n' "$1"; exit 0; }
 fail() { reply "\"status\":\"failed\",\"message\":\"$1\""; }
 log() { logger -t den-undo "$1" 2>/dev/null || true; }
 sum() { sha256 -q "$1" 2>/dev/null || sha256sum "$1" | cut -d' ' -f1; }
+# flush waits until files are on the disk. FreeBSD's sync(8) only asks for that,
+# and a power cut within the next half minute would lose them.
+flush() { if [ "$(uname)" = Linux ]; then sync "$@"; else fsync "$@"; fi; } # Linux is only for the tests
 put() { printf '%s\n' "$2" > "$1.new" && mv -f "$1.new" "$1"; }
-finish() { put "$LAST" "$1 $2 $(date +%s)"; rm -f "$OPEN" "$LEFT" "$PID"; sync; }
+store() { printf '%s\n' "$2" > "$1.new" && flush "$1.new" && mv -f "$1.new" "$1" && flush "$1" "$DIR"; }
+# An empty "open" means that none is open, even if its removal gets lost.
+finish() { store "$LAST" "$1 $2 $(date +%s)"; store "$OPEN" ""; rm -f "$OPEN" "$LEFT" "$PID"; }
 
 # take is atomic, so that keep and the timer can't both win.
 take() { mkdir "$DIR/closing" 2>/dev/null; }
@@ -44,11 +49,11 @@ restore() { # id result
 	# OPNsense's own way keeps its history and tells its services. A plain copy
 	# is for settings so broken that OPNsense can't load them.
 	php "$HERE/restore.php" "$SAVED" >/dev/null 2>&1 || cp "$SAVED" "$CONFIG"
+	flush "$CONFIG"
 	if ! "$RELOAD" >"$DIR/reload.log" 2>&1 && sleep 5 && ! "$RELOAD" >>"$DIR/reload.log" 2>&1; then
 		# The old settings are in place but not in use. A restart uses them, and
 		# "boot" puts them back once more, because the change still counts as open.
 		log "Reloading failed, so the firewall restarts to take back change $1"
-		sync
 		"$REBOOT"
 		return 1
 	fi
@@ -65,21 +70,22 @@ start)
 	[ "$2" -ge 30 ] && [ "$2" -le 600 ] || fail "The time must be 30 to 600 seconds"
 	mkdir "$DIR/starting" 2>/dev/null || fail "Another change is just starting"
 	trap 'rmdir "$DIR/starting"' EXIT
-	[ ! -s "$OPEN" ] || fail "Another change is still open"
+	[ -z "$(cat "$OPEN" 2>/dev/null)" ] || fail "Another change is still open"
 	valid "$CONFIG" || fail "The firewall's settings can't be read"
 	rm -rf "$DIR/closing"
-	cp "$CONFIG" "$SAVED" && cmp -s "$CONFIG" "$SAVED" && put "$SAVED.sum" "$(sum "$SAVED")" || fail "The settings couldn't be saved"
+	cp "$CONFIG" "$SAVED" && cmp -s "$CONFIG" "$SAVED" && flush "$SAVED" && store "$SAVED.sum" "$(sum "$SAVED")" || fail "The settings couldn't be saved"
 	valid "$SAVED" && intact || fail "The settings couldn't be saved"
 	id=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
 	rm -f "$PID"
-	put "$LEFT" "$2" && put "$OPEN" "$id" && sync
+	# From here on, a power cut takes the change back.
+	put "$LEFT" "$2" && store "$OPEN" "$id" || { store "$OPEN" ""; fail "The settings couldn't be saved"; }
 	daemon -f "$HERE/undo.sh" wait "$id" "$2"
 	# No timer, no change.
 	for _ in 1 2 3 4 5; do
 		p=$(cat "$PID" 2>/dev/null) && kill -0 "$p" 2>/dev/null && reply "\"status\":\"started\",\"id\":\"$id\",\"seconds\":$2"
 		sleep 1
 	done
-	rm -f "$OPEN" "$LEFT"
+	store "$OPEN" ""
 	fail "The timer didn't start"
 	;;
 wait) # id seconds
@@ -97,6 +103,7 @@ wait) # id seconds
 keep)
 	[ -n "$now" ] && [ "$now" = "$2" ] || fail "This change is no longer open"
 	take || fail "Too late: the change is being taken back"
+	flush "$CONFIG"
 	finish "$now" kept
 	log "Change $now stays"
 	reply '"status":"kept"'
@@ -114,7 +121,7 @@ boot)
 	# Nothing has read the settings yet, and OPNsense's tools aren't ready.
 	rm -rf "$DIR/starting"
 	[ -n "$now" ] || exit 0
-	if intact; then cp "$SAVED" "$CONFIG" && finish "$now" restarted; else finish "$now" damaged; fi
+	if intact; then cp "$SAVED" "$CONFIG" && flush "$CONFIG" && finish "$now" restarted; else finish "$now" damaged; fi
 	;;
 status)
 	open=false

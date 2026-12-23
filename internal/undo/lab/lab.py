@@ -257,17 +257,35 @@ def test_rights():
     assert api("denundo/service/start/30", {}, user="denread") == 403, "the read-only key can start a change"
 
 
-def test_restart():
+def crash():
     """Restarts without saving anything first, which is as close to pulling the plug as the firewall can get by itself."""
+    boot = fw("sysctl -n kern.boottime")
+    try:  # the connection never ends properly
+        subprocess.run(["ssh", *SSH, "root@" + FW, "reboot -qn"], capture_output=True, timeout=10)
+    except subprocess.TimeoutExpired:
+        pass
+    t = until(lambda: up_ssh() and reachable(), 300)
+    assert t is not None, "it didn't come back"
+    assert fw("sysctl -n kern.boottime") != boot, "it didn't restart"
+    return t
+
+
+def test_keep_crash():
+    name = test_keep(0)
+    crash()
+    a = api("denundo/service/status")
+    assert not a["open"] and a["last"]["result"] == "kept", a
+    assert name in rules(), "a change that was kept is gone"
+
+
+def test_restart():
     name = test_keep(5)
     before = settings()
     start(300)
     rule("lab: restart", destination_net="198.51.100.1")
     assert "lab: restart" in rules()
-    subprocess.run(["ssh", *SSH, "root@" + FW, "reboot -qn"], capture_output=True, timeout=60) if up_ssh() else None
-    assert until(lambda: not reachable(), 60) is not None, "it didn't restart"
-    t = until(reachable, 300)
-    assert t is not None, "it didn't come back"
+    fw("fsync /conf/config.xml")  # the worst case: the change is on the disk
+    t = crash()
     assert until(lambda: ended("restarted"), 60) is not None, api("denundo/service/status")
     assert settings() == before, "the settings differ"
     assert name in rules(), "a change that was kept is gone"
@@ -289,16 +307,16 @@ def test(times):
     clean()
     bad = 0
     for n in range(times):
-        for f in (test_rights, test_own_access, test_everyone, test_silence, test_undo, test_keep, test_damaged, test_restart):
+        for f in (test_rights, test_own_access, test_everyone, test_silence, test_undo, test_keep, test_damaged, test_keep_crash, test_restart):
             t = time.time()
             try:
                 word = f() or ""
-            except (AssertionError, KeyError, TypeError, SystemExit) as e:
+            except (AssertionError, KeyError, TypeError, SystemExit, OSError, subprocess.SubprocessError) as e:
                 bad += 1
                 word = f"FAILED: {e}"
                 until(lambda: reachable() and not api("denundo/service/status")["open"], 200)
             print(f"{n + 1}  {f.__name__[5:]:<11} {time.time() - t:4.0f} s  {word}", flush=True)
-    print("FAILED:" if bad else "All passed:", f"{bad} of {times * 8} failed")
+    print("FAILED:" if bad else "All passed:", f"{bad} of {times * 9} failed")
 
 
 if __name__ == "__main__":

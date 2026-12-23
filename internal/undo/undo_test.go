@@ -13,6 +13,9 @@ import (
 
 const before, after = "<opnsense><a>before</a></opnsense>", "<opnsense><a>after</a></opnsense>"
 
+// working is a stand-in for FreeBSD's daemon.
+const working = "#!/bin/sh\nshift\nsetsid \"$@\" >/dev/null 2>&1 </dev/null &\n"
+
 type firewall struct {
 	t   *testing.T
 	dir string
@@ -40,7 +43,7 @@ func newFirewall(t *testing.T) *firewall {
 	}
 	f.write("undo.sh", string(script))
 	f.write("config.xml", before)
-	f.write("daemon", "#!/bin/sh\nshift\nsetsid \"$@\" >/dev/null 2>&1 </dev/null &\n")
+	f.write("daemon", working)
 	f.write("reload", "#!/bin/sh\necho reloaded >> \"${0%/*}/reloads\"\n")
 	f.write("restore.php", "<?php copy($argv[1], __DIR__ . '/config.xml') || exit(1);")
 	t.Cleanup(func() { _ = os.Remove(filepath.Join(f.dir, "state", "open")); time.Sleep(1100 * time.Millisecond) })
@@ -195,6 +198,13 @@ func TestBroken(t *testing.T) {
 	f.write("daemon", "#!/bin/sh\n")
 	if a := f.run("start", "30"); a.Status != "failed" || f.run("status").Open {
 		t.Errorf("started without a timer: %+v", a)
+	}
+	f.write("daemon", working)
+	f.run("keep", f.start("30")) // a failed start leaves nothing behind
+	f.write("fsync", "#!/bin/sh\nexit 1\n")
+	f.write("uname", "#!/bin/sh\necho FreeBSD\n")
+	if a := f.run("start", "30"); a.Status != "failed" || f.run("status").Open {
+		t.Errorf("started although nothing reached the disk: %+v", a)
 	}
 	for _, s := range []string{"", "5", "601", "x"} {
 		if a := f.run("start", s); a.Status != "failed" {
