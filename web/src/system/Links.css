@@ -1,0 +1,2 @@
+.links-small { display: none; }
+@media (max-width: 760px) { .links-small { display: block; } }

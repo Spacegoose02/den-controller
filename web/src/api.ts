@@ -97,10 +97,12 @@ export type Guest = { id: string; actions?: Action[]; name: string; kind: string
 export type Store = { name: string; kind: string; node?: string; used: number; total: number; temp: number; state: string; detail?: string }
 export type Supply = { name: string; level: number; waste?: boolean; state: string; detail?: string }
 export type UPS = { id: string; name: string; state: 'online' | 'battery' | 'low' | 'off' | 'unknown'; charge: number; runtime: number; load: number; detail?: string }
+export type Link = { name: string; kind: 'wan' | 'device' | 'network' | 'port' | 'wifi'; node?: string; state: string; detail?: string; in: number; out: number }
 export type Snapshot = {
   supplies?: Supply[]
   version: string; summary: string
   nodes: Node[] | null; guests: Guest[] | null; stores: Store[] | null; ups: UPS[] | null; issues: { level: string; text: string }[] | null; notes?: string[]
+  links?: Link[]
   array?: { state: 'started' | 'stopped' | 'other'; busy?: string }
 }
 export type State = 'checking' | 'ok' | 'warn' | 'bad' | 'down' | 'auth' | 'cert'
@@ -120,7 +122,7 @@ export type SystemUpdates = {
 }
 export type CredentialField = { name: string; label: string; help: string; secret: boolean }
 export type Kind = {
-  id: string; name: string; example: string; setup: string[]
+  id: string; name: string; example: string; setup: string[]; script?: string
   fields: CredentialField[]; control: { does?: string; setup: string[]; fields: CredentialField[] } | null
 }
 export type Cert = { fingerprint: string; subject: string; expires: number; trusted: boolean }

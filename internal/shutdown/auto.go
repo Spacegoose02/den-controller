@@ -129,6 +129,9 @@ func (v *view) covered(a AutoSettings) []Target {
 // Watch looks at the UPS until the context given to New ends. It does nothing
 // while the power cut shutdown is off.
 func (m *Manager) Watch() {
+	for _, text := range m.cut {
+		m.tell("bad", text)
+	}
 	t := time.NewTicker(watchGap)
 	defer t.Stop()
 	verified := time.Now()
@@ -139,6 +142,7 @@ func (m *Manager) Watch() {
 		case <-t.C:
 		}
 		m.tick()
+		m.unhush(time.Now())
 		if time.Since(verified) > verifyGap {
 			verified = time.Now()
 			m.verifyAll()
@@ -156,6 +160,9 @@ func (m *Manager) verifyAll() {
 		if t.Access.Ready && t.State != "down" {
 			if err := m.record(m.root, t, m.probe(m.root, t)); err != nil && m.root.Err() == nil {
 				m.note("controller", "", "Check shutdown access", t.Name, err, "")
+				if t.Access.Error == "" { // it worked the last time
+					m.tell("warn", "Shutdown access doesn't work any more. "+err.Error())
+				}
 			}
 		}
 	}
@@ -227,6 +234,7 @@ func (m *Manager) tick() {
 			m.mu.Unlock()
 			if !told {
 				m.note("controller", "", "Shut down after a power cut", "", err, "")
+				m.tell("bad", "The power is out, but the shutdown can't begin: "+err.Error())
 			}
 		}
 	}
@@ -253,7 +261,11 @@ func (m *Manager) powerCut(a AutoSettings, u plugin.UPS) error {
 	}
 	return m.begin(r, func(ctx context.Context, r *Run) error {
 		m.note("controller", "", "Power cut", u.Name, nil, fmt.Sprintf("%.0f%% left", u.Charge))
-		var failed []string
+		var names, failed []string
+		for _, t := range list {
+			names = append(names, t.Name)
+		}
+		m.tell("bad", "The power is out and the battery has reached your limit. Shutting down "+strings.Join(names, ", "))
 		for i, t := range list {
 			err := m.step(ctx, r, i, func() (string, error) {
 				if !t.Access.Ready {
