@@ -255,7 +255,7 @@ func (m *Manager) check(ctx context.Context, in *Input) (k plugin.Kind, verified
 	}
 	if strings.HasPrefix(in.URL, "http://") {
 		in.Pin = ""
-		if !in.AllowHTTP {
+		if !in.AllowHTTP && k.HasSecret() {
 			return k, false, InputError{ErrHTTP}
 		}
 	}
