@@ -28,7 +28,7 @@ const (
 	Always Group = "always"
 	Locked Group = "locked"
 
-	UnlockFor     = 15 * time.Minute
+	UnlockFor     = 24 * time.Hour
 	MinPassphrase = 12
 	settingKey    = "vault.locked"
 )

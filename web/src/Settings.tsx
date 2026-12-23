@@ -58,7 +58,7 @@ export function Settings({ st, showCodes }: { st: Status; showCodes: (c: string[
           <li key={s.id}><div><b>{device(s.agent)}</b><div className="m">{s.ip}, active {ago(s.seenAt)}</div></div>
             {s.current ? <Tag tone="ok">This device</Tag> : <Button disabled={busy} onClick={() => act('DELETE', '/account/sessions/' + s.id)}>Sign out</Button>}</li>
         ))}</ul>
-        <p className="m">Devices are signed out after 30 minutes without use, and after 12 hours in any case.</p>
+        <p className="m">You stay signed in for a day, or until you close the browser. If it reopens its old tabs when it starts, it may keep you signed in, so use Sign out on a shared computer.</p>
       </Card>
     </>
   )

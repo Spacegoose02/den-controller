@@ -84,7 +84,7 @@ function VaultDialog({ first, done }: { first: boolean; done: (ok: boolean) => v
     <Dialog title={first ? 'Protect your vault' : 'Unlock your vault'} onClose={() => done(false)}>
       <p>{first
         ? "Everything that can change a system is locked with a passphrase that only you know. Choose it now, and keep it in your password manager."
-        : 'Enter your vault passphrase. The vault then stays open for 15 minutes.'}</p>
+        : 'Enter your vault passphrase. The vault then stays open for a day, or until you close the browser.'}</p>
       <PassphraseForm first={first} done={() => done(true)} cancel={() => done(false)} />
     </Dialog>
   )
@@ -96,7 +96,7 @@ function Confirm({ passkeys, done }: { passkeys: boolean; done: (ok: boolean) =>
   const { busy, error, run, form } = useAction()
   return (
     <Dialog title="Confirm that it's you" onClose={() => done(false)}>
-      <p>This changes something important. You won't be asked again for 5 minutes.</p>
+      <p>This changes something important, so show that it's you first.</p>
       {passkeys && <Button look="main" icon="key" disabled={busy} onClick={() => run(async () => { await usePasskey('/confirm'); done(true) })}>Use your passkey</Button>}
       <form onSubmit={form(async () => { await api('POST', '/confirm', { password, code }); done(true) })}>
         {passkeys && <p className="m">Or use your password:</p>}
