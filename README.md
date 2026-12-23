@@ -1,5 +1,7 @@
 # Den Controller
 
+![Den Controller](docs/brand/banner.png)
+
 One control panel for a home lab: servers, containers, virtual machines, storage, game servers and printers, on a desktop
 or a phone.
 
