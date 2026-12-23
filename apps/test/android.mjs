@@ -135,12 +135,10 @@ try {
   if (!await main.evaluate(() => isSecureContext && 'PublicKeyCredential' in window)) throw new Error('no passkeys here')
   sh('locksettings set-pin 1234')
   await tapWords('Add a passkey')
-  const focus = () => sh('dumpsys window | grep -E "mCurrentFocus|mFocusedApp"')
-  const asked = await until('Android to ask about the passkey', () => /mCurrentFocus.*(credential|gms)/i.test(focus()) && focus(), 25000).catch(() => '')
+  await until('Android to ask about the passkey', () => /mCurrentFocus.*credentialmanager/i.test(sh('dumpsys window')))
   await pause(1500)
   picture('android-passkey.png')
-  console.log('passkey dialog:', asked || 'none; ' + focus(), '| page says:', await main.locator('main').innerText())
-  console.log('on screen:', words())
+  console.log('ok: Android offered to make a passkey')
   sh('input keyevent KEYCODE_BACK')
   await pause(1500)
   sh('locksettings clear --old 1234')
@@ -168,8 +166,10 @@ try {
   const allowed = await main.evaluate(async () => {
     await navigator.serviceWorker.register('/sw.js')
     const r = await navigator.serviceWorker.ready
-    if (Notification.permission === 'granted') await r.showNotification('Test alert')
-    return Notification.permission
+    // Chrome passes this on to the app, which already has the permission.
+    const allowed = await Notification.requestPermission()
+    if (allowed === 'granted') await r.showNotification('Test alert')
+    return allowed
   })
   if (allowed !== 'granted') throw new Error('notifications are ' + allowed + ', although the app has the permission')
   await until('a notification from the app', () => sh('dumpsys notification --noredact').split('NotificationRecord(').some(n => n.includes('pkg=' + pkg) && n.includes('Test alert')))
