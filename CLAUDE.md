@@ -24,6 +24,9 @@
   before the key is used.
 - A shutdown halts at the first failed step, except in a power cut. A UPS reading that is old or unclear never causes
   one. Set `Server: true` on a kind of system only if a shutdown should include it by default.
+- SSH goes through `internal/sshx`, which needs a host key that the owner accepted. Never skip that check. Saved logins and
+  terminals are in `internal/connections`. A stored credential is sealed together with its server, port, user and host
+  key, so it can't be sent anywhere else. SMB must stay signed and read-only.
 - Every route in `internal/api` names the sign-in level it needs. Sensitive ones use `confirmed`. Record changes in the
   audit log.
 - Themes come from the theme pack in `web/src/themes`: use its variables, never fixed colors. Don't edit
