@@ -156,3 +156,12 @@ func FuzzIPP(f *testing.F) {
 	f.Add(ippAnswer(0, printerAttrs(3, "none")))
 	f.Fuzz(func(_ *testing.T, b []byte) { _, _, _ = ippDecode(b) })
 }
+
+// Only kinds that never send a secret may skip the question about http.
+func TestHasSecret(t *testing.T) {
+	for _, k := range Kinds() {
+		if k.HasSecret() == (k.ID == "printer") {
+			t.Errorf("%s: %v", k.ID, k.HasSecret())
+		}
+	}
+}

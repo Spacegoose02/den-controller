@@ -76,15 +76,16 @@ export function Controls({ s, reload }: { s: System; reload: () => Promise<void>
   const c = kind?.control
   if (!c) return error ? <Note tone="bad">{error}</Note> : null
   const secret = c.fields.some(f => f.secret)
+  if (!c.does && !s.status.data?.guests?.length) return null
   const close = () => { setOpen(false); setSecrets({}); clear() }
   const save = async () => { await api('PUT', `/systems/${s.id}/control`, { secrets }); await reload(); close() }
   return (
     <Card title="Controls" side={s.control ? <Tag tone="ok">On</Tag> : 'Off'}>
       {!open && <>
         <p>{s.control
-          ? `Here you can ${c.can ?? 'start, stop and restart things'}. Each action is written to the activity log.`
-          : c.can ? `Turn this on to ${c.can}. Your vault passphrase protects it.`
-            : `Start, stop and restart what runs on ${s.name}. This needs a second credential, kept apart from the read-only one and locked with your vault passphrase.`}</p>
+          ? `You can ${c.does ?? 'start, stop and restart things'} here. Each one is written to the activity log.`
+          : c.does && !secret ? `Turn this on to ${c.does}. Your vault passphrase protects it.`
+            : `${c.does ? c.does[0].toUpperCase() + c.does.slice(1) : 'Start, stop and restart what runs'} on ${s.name}. This needs a second credential, kept apart from the read-only one and locked with your vault passphrase.`}</p>
         {error && <Note tone="bad">{error}</Note>}
         <div className="row">
           <Button look={s.control ? undefined : 'main'} onClick={() => { clear(); setOpen(true) }}>{s.control ? secret ? 'Replace credential' : 'Change' : 'Turn on controls'}</Button>

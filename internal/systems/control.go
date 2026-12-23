@@ -70,14 +70,6 @@ func (m *Manager) SetControl(ctx context.Context, id string, secrets map[string]
 	return tx.Commit()
 }
 
-// ControlCan says what a system's control credential is used for.
-func ControlCan(id string) string {
-	if k, _ := kind(id); k.Control != nil && k.Control.Can != "" {
-		return k.Control.Can
-	}
-	return "start, stop and restart"
-}
-
 // DropControl forgets the control credential. It works with a locked vault.
 func (m *Manager) DropControl(id string) error {
 	res, err := m.db.Exec(`DELETE FROM credentials WHERE system_id=? AND grp='locked'`, id)

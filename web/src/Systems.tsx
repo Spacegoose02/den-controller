@@ -53,7 +53,7 @@ export function Systems({ path }: { path: string[] }) {
       {problem}
       {list.length === 0 && (
         <Card title="Connect your first system">
-          <p>Add a server with a read-only credential, or a printer. The controller can only look, until you turn on controls for that system.</p>
+          <p>Add a server or service with a read-only credential, or a printer. The controller can only look, until you turn on controls for that system.</p>
           <a className="btn main" href="#//add">Add a system</a>
         </Card>
       )}
@@ -186,7 +186,7 @@ function Detail({ s, reload }: { s: System; reload: () => Promise<void> }) {
           )
         })}
         {between(1, 50)}
-        {!!d.guests?.length && <Controls s={s} reload={reload} />}
+        <Controls s={s} reload={reload} />
         {between(50, 100)}
         {!!d.stores?.length && (
           <Card title="Storage" className="flush">
@@ -277,9 +277,9 @@ function SystemForm({ old, done }: { old?: System; done: () => Promise<void> }) 
             <div className="row"><Button type="submit" look="main" disabled={busy}>{busy ? 'Connecting…' : old ? 'Save' : 'Connect'}</Button><a className="btn" href={old ? '#//system/' + old.id : '#/'}>Cancel</a></div>
           </form>
         </Card>
-        <Card title={k.fields.length ? `Make a read-only credential in ${k.name}` : 'Find the address'}>
+        <Card title={k.fields.length ? `Make a read-only credential in ${k.name}` : 'Before you connect'}>
           <ol>{k.setup.map(x => <li key={x}>{x}</li>)}</ol>
-          <p className="m">{k.fields.length ? 'The controller refuses credentials that can change things. It stores this one encrypted, and never shows it again.' : 'No credential is needed. The controller only looks, until you turn on controls.'}</p>
+          {k.fields.length > 0 && <p className="m">The controller refuses credentials that can change things. It stores this one encrypted, and never shows it again.</p>}
         </Card>
       </div>
       {cert && !question && (

@@ -46,6 +46,13 @@ type Kind struct {
 	Fetch func(context.Context, *Client) (*Snapshot, error) `json:"-"`
 }
 
+// HasSecret tells whether watching or controlling this kind of system ever
+// sends it a secret, and so whether the connection should be encrypted.
+func (k Kind) HasSecret() bool {
+	secret := func(f Field) bool { return f.Secret }
+	return slices.ContainsFunc(k.Fields, secret) || k.Control != nil && slices.ContainsFunc(k.Control.Fields, secret)
+}
+
 var kinds []Kind
 
 // Register adds a type of system. Call it from init in the file that defines it.

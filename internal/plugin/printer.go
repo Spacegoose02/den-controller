@@ -22,7 +22,7 @@ var Printer = Kind{
 	},
 	Fields: []Field{},
 	Control: &Control{
-		Can: "cancel print jobs and, where the printer supports it, pause it or make it blink or beep",
+		Does: "cancel print jobs and, if the printer supports it, pause it or make it blink or beep",
 		Setup: []string{
 			"Printers don't use a password for this, only a name.",
 			"Some printers cancel only jobs that were sent under the same name. If you want that to work, enter the user name of the computer you print from.",
