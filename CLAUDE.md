@@ -15,6 +15,8 @@
   controller's own name, and `internal/dns`, which reads back and offers undo. Never add upstream servers or DHCP there.
 - AdGuard Home's control credential is its full login, because it has no other. The owner approved this exception for
   AdGuard Home only.
+- Logs hold other programs' secrets. Whatever shows or passes on a log gets it from `Systems.ReadLog`, which hides them
+  (`internal/plugin/redact.go`). Never use a plugin's `Logs.Read` directly. Add a test line for each new kind of secret.
 - Vault groups: "always" holds read-only credentials and opens with the key file. "locked" needs the passphrase and is
   for anything that can change a system. Never put a powerful credential in "always".
 - Every route in `internal/api` names the sign-in level it needs. Sensitive ones use `confirmed`. Record changes in the

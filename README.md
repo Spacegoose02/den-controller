@@ -8,6 +8,7 @@ and blocking.
 
 - Status, load, containers, virtual machines, disks and problems for every server on one page
 - Every available update in one place: servers, packages, containers, apps and plugins
+- Logs of every server, container and app, live and searchable, with passwords and tokens hidden
 - Start, stop and restart containers, apps and virtual machines, with a question before anything goes down
 - Pause ad blocking, change local names, and block or allow domains on Technitium DNS and AdGuard Home, with undo
 - Sign-in with a passkey, or with a password plus an authenticator app
@@ -86,6 +87,20 @@ anything. Each system reports what it knows, and the page says what a system cou
 
 For Unraid itself, the controller asks Unraid's release server (`releases.unraid.net`) and sends only the installed
 version.
+
+## Logs
+
+The Logs page shows what a server, container or app writes down. It follows along live, finds text, and can show only
+warnings and errors. It uses the read-only credentials and stores nothing.
+
+| System | What it shows | Good to know |
+|---|---|---|
+| Procyon | The system log, the kernel, Procyon itself, failed services, and each app and container | Procyon sends about 12 KB at a time. Search looks further back |
+| Proxmox VE | Every node's tasks, and what Proxmox did with each guest | A node's system log needs one more right, `Sys.Syslog`, in a role of its own on path `/`. Logs inside guests aren't visible |
+| Unraid | The files in `/var/log`, and each container | Unraid's API leaves out what a container writes to its error output |
+
+The controller hides passwords, tokens, keys and one-time codes, its own setup code included, before a log leaves it.
+It recognizes them by their name or shape, so one can still slip through. Read a log before you share it.
 
 ## Controls
 

@@ -21,6 +21,7 @@ var Proxmox = Kind{
 		"In Proxmox, open Datacenter → Permissions → Users and add a user such as den@pve.",
 		"Under API Tokens, add a token for that user. Leave Privilege Separation on, and copy the secret: it is shown once.",
 		"Under Permissions, add the role PVEAuditor on path / twice: once for the user and once for the token.",
+		"To also read the nodes' system logs, create a role with only Sys.Syslog and add it on path / in the same way, beside PVEAuditor.",
 	},
 	Fields: []Field{
 		{Name: "tokenId", Label: "Token ID", Help: "Looks like den@pve!controller"},
@@ -42,6 +43,7 @@ var Proxmox = Kind{
 	ReadOnly: proxmoxReadOnly,
 	Fetch:    proxmoxFetch,
 	Updates:  proxmoxUpdates,
+	Logs:     proxmoxLogs,
 }
 
 var proxmoxID = regexp.MustCompile(`^[^\s!=@]+@[^\s!=@]+![A-Za-z0-9._-]+$`)
@@ -162,7 +164,8 @@ func proxmoxReadOnly(ctx context.Context, c *Client) error {
 	if err != nil {
 		return err
 	}
-	if len(extra) > 0 {
+	// Reading a node's system log is the one other thing that only looks.
+	if extra = slices.DeleteFunc(extra, func(p string) bool { return p == syslogPriv }); len(extra) > 0 {
 		return fmt.Errorf("%w: it has %s. Give the token only the PVEAuditor role", ErrTooPowerful, few(extra))
 	}
 	if !audit {
