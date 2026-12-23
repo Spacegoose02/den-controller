@@ -2,14 +2,15 @@
 """Tries the OpenWrt undo helper on a real OpenWrt in a virtual machine.
 
     openwrt.py build 25.12     make a disk from OpenWrt's official Docker image
-    openwrt.py test 25.12      start it, paste the commands, and try changes with real traffic
+    openwrt.py ports 25.12     start it, paste the commands, and try changes with real traffic
+    openwrt.py undo 25.12      the same, for losing the connection, the power or the timer
     openwrt.py start 25.12     only start it, for TestOpenWrtLab in internal/plugin
 
 It runs as root on a Linux computer with Docker, Go, QEMU, zstd and an Ubuntu
 kernel: KERNEL names its folder, which holds boot/vmlinuz-* and lib/modules
 (from the packages linux-image-* and linux-modules-*). The device has three
 ports. eth0 leads to this script, and eth1 and eth2 to tap devices here.
-Everything lands in WORK. A run takes about seven minutes.
+Everything lands in WORK. Each one takes about seven minutes.
 """
 import glob, json, os, re, socket, struct, subprocess, sys, time, urllib.request
 
@@ -153,7 +154,10 @@ class Device:
         return r["id"] if r["status"] == "ok" else None
 
     def config(self):
-        return self.run("sha256sum /etc/config/network")
+        got = ""
+        while not got:  # the first key after a start only opens the console
+            got = self.run("sha256sum /etc/config/network")
+        return got
 
     def passes(self, a, a_tag, b, b_tag):
         """Whether a frame into port a comes out of port b with this tag. None stands for any, 0 for no tag."""
@@ -210,13 +214,15 @@ def install(d):
         sys.exit("The helper doesn't answer")
 
 
-def test(d):
-    results = []
+results = []
 
-    def check(name, good):
-        results.append(bool(good))
-        print("ok  " if good else "FAIL", name, flush=True)
 
+def check(name, good):
+    results.append(bool(good))
+    print("ok  " if good else "FAIL", name, flush=True)
+
+
+def ports(d):
     keep = lambda change: d.live() and d.helper("keep", id=change)["status"] == "ok"
     first = d.config()
     c = d.try_(do="start")
@@ -252,6 +258,11 @@ def test(d):
                 {"do": "add", "vlan": 5000}, {"do": "remove", "vlan": 1}, {"do": "start"}, {"do": "wipe"}]:
         check(f"refused: {bad}", d.try_(**bad) is None)
 
+
+def undo(d):
+    if not d.live()["bridges"][0]["vlans"]:
+        d.try_(do="start")
+        d.helper("keep", id=d.live()["open"]["id"])
     before = d.config()
     c = d.try_(do="port", port="eth0", tagged=[1])
     time.sleep(14)
@@ -269,12 +280,10 @@ def test(d):
     d.live()
     d.run('kill -9 $(pgrep -f "den-switch watch"); service rpcd restart')
     check("the timer survives a crash", d.ended(c, "expired", 150) and d.config() == before)
-    print(f"{sum(results)} of {len(results)} passed")
-    return all(results)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] not in ("build", "start", "test"):
+    if len(sys.argv) != 3 or sys.argv[1] not in ("build", "start", "ports", "undo"):
         sys.exit(__doc__)
     what, version = sys.argv[1:]
     if what == "build":
@@ -287,7 +296,10 @@ if __name__ == "__main__":
         time.sleep(50)
         install(device)
         print(f"DEN_LAB_OPENWRT=http://127.0.0.1:{device.port} DEN_LAB_PASSWORD={device.password}", flush=True)
-        passed = what == "start" or test(device)
+        if what != "start":
+            {"ports": ports, "undo": undo}[what](device)
+            print(f"{sum(results)} of {len(results)} passed")
+        passed = all(results)
     finally:
         if what != "start" or not device.password:
             device.vm.kill()
