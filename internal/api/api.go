@@ -43,6 +43,8 @@ type Server struct {
 	Proxies []netip.Prefix
 
 	routes map[string]level
+	// onLock runs when the owner locks the vault by hand.
+	onLock []func()
 }
 
 type ctxKey struct{}
@@ -282,9 +284,14 @@ func (s *Server) wrap(l level, f handler) http.HandlerFunc {
 			reply(w, 0, err)
 			return
 		}
-		reply(w, 200, v)
+		if v != handled {
+			reply(w, 200, v)
+		}
 	}
 }
+
+// handled is what a handler returns when it has written the answer itself.
+var handled any = new(int)
 
 func reply(w http.ResponseWriter, status int, v any) {
 	if err, ok := v.(error); ok {
@@ -659,7 +666,13 @@ func (s *Server) setControl(_ http.ResponseWriter, r *http.Request) (any, error)
 	if errors.Is(err, vault.ErrLocked) || errors.Is(err, vault.ErrNoPassphrase) {
 		return nil, err // a question for the owner, not an attempt that failed
 	}
-	s.note(r, "", "Turn on controls", sys.Name, err, "start, stop and restart")
+	does := "start, stop and restart"
+	for _, k := range plugin.Kinds() {
+		if k.ID == sys.Kind && k.Control != nil && k.Control.Does != "" {
+			does = k.Control.Does
+		}
+	}
+	s.note(r, "", "Turn on controls", sys.Name, err, does)
 	return nil, err
 }
 
@@ -678,9 +691,9 @@ func (s *Server) act(_ http.ResponseWriter, r *http.Request) (any, error) {
 	if err := read(r, &in); err != nil {
 		return nil, err
 	}
-	word := map[string]string{plugin.Start: "Start", plugin.Stop: "Stop", plugin.Restart: "Restart"}[in.Action]
+	word := map[string]string{plugin.Start: "Start", plugin.Stop: "Stop", plugin.Restart: "Restart", plugin.Install: "Update", plugin.Cancel: "Cancel", plugin.Identify: "Identify"}[in.Action]
 	if word == "" {
-		return nil, fail(422, "input", "choose start, stop or restart")
+		return nil, fail(422, "input", "unknown action")
 	}
 	var target string
 	named := make(chan struct{})
@@ -739,6 +752,9 @@ func (s *Server) vaultUnlock(_ http.ResponseWriter, r *http.Request) (any, error
 
 func (s *Server) vaultLock(_ http.ResponseWriter, r *http.Request) (any, error) {
 	s.Vault.Lock()
+	for _, f := range s.onLock {
+		f()
+	}
 	s.note(r, "", "Lock vault", "", nil, "")
 	return nil, nil
 }

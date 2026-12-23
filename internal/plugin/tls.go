@@ -7,9 +7,11 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
+	"errors"
 	"net"
 	"net/http"
 	"net/url"
+	"sync"
 	"time"
 )
 
@@ -24,6 +26,29 @@ func (e *PinError) Error() string {
 func fingerprint(c *x509.Certificate) string {
 	h := sha256.Sum256(c.Raw)
 	return hex.EncodeToString(h[:])
+}
+
+var lastIP sync.Map // by host name
+
+// Dial connects to a machine. When its name can't be looked up, it uses the
+// address that last worked, because a shutdown may stop the DNS server first.
+func Dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	d := net.Dialer{Timeout: 7 * time.Second}
+	conn, err := d.DialContext(ctx, network, addr)
+	host, port, e := net.SplitHostPort(addr)
+	if e != nil {
+		return conn, err
+	}
+	var dns *net.DNSError
+	if ip, ok := lastIP.Load(host); ok && errors.As(err, &dns) {
+		return d.DialContext(ctx, network, net.JoinHostPort(ip.(string), port))
+	}
+	if err == nil {
+		if a, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
+			lastIP.Store(host, a.IP.String())
+		}
+	}
+	return conn, err
 }
 
 // NewHTTP returns a client for one system. With a pin, only that exact
@@ -46,7 +71,7 @@ func NewHTTP(pin string) *http.Client {
 		Timeout: Timeout,
 		Transport: &http.Transport{
 			// No proxy: these are machines on the owner's own network.
-			DialContext:         (&net.Dialer{Timeout: 7 * time.Second}).DialContext,
+			DialContext:         Dial,
 			TLSClientConfig:     conf,
 			TLSHandshakeTimeout: 7 * time.Second,
 			MaxIdleConns:        4,

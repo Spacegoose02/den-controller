@@ -1,13 +1,20 @@
 # Den Controller
 
-One control panel for a home lab: servers, containers, virtual machines and storage, on a desktop or a phone.
+One control panel for a home lab: servers, containers, virtual machines, storage, game servers and printers, on a desktop
+or a phone.
 
-It watches Unraid, Proxmox VE and Procyon servers with read-only credentials. If you turn on controls for a server, it
-can also start, stop and restart what runs there.
+It watches Unraid, Proxmox VE, Procyon, Ringtail and Technitium DNS with read-only credentials, and AdGuard Home and
+printers with none. If you turn on controls for a system, it can also start, stop, restart and update what runs there,
+change its DNS names and blocking, or cancel print jobs.
 
 - Status, load, containers, virtual machines, disks and problems for every server on one page
 - Every available update in one place: servers, packages, containers, apps and plugins
-- Start, stop and restart containers, apps and virtual machines, with a question before anything goes down
+- Ink and toner levels, paper jams and the print queue of any printer that supports IPP or AirPrint
+- Logs of every server, container and app, live and searchable, with passwords and tokens hidden
+- Saved SSH connections with a terminal in the browser, and saved SMB connections to browse shares and download files
+- Start, stop and restart containers, apps, virtual machines and game servers, with a question before anything goes down
+- A safe shutdown: game servers, virtual machines and containers, then the array, then the servers, by hand or in a power cut
+- Pause ad blocking, change local names, and block or allow domains on Technitium DNS and AdGuard Home, with undo
 - Sign-in with a passkey, or with a password plus an authenticator app
 - Credentials stored encrypted, and an activity log that shows tampering
 - 58 themes: nuclear, retro, cyberpunk, modern and more
@@ -88,17 +95,46 @@ Google can reach.
 
 ## Updates
 
-The Updates page lists what has a newer version. It looks every hour with the read-only credentials, and never installs
-anything. Each system reports what it knows, and the page says what a system couldn't tell:
+The Updates page lists what has a newer version. It looks every hour with the read-only credentials. Each system reports what it knows, and the page says what a system couldn't tell:
 
 | System | What it shows | Good to know |
 |---|---|---|
 | Procyon | Apps, plugins, Procyon itself and the server's packages | Package updates need a Procyon release after v0.6.2. **Check now** makes Procyon ask the image registries again |
 | Proxmox VE | Packages on every node | Older versions show a read-only token only Proxmox's own packages. Updates inside guests aren't visible |
+| Technitium DNS | Technitium itself and its DNS apps | |
+| AdGuard Home | Nothing | It shows its version only to its full login |
 | Unraid | Unraid itself, containers and plugins | Containers and plugins come from Unraid's own checks, which you turn on under Settings → Notifications |
+| Ringtail, printers | Nothing | They don't tell the controller about updates. Look on their own page |
 
 For Unraid itself, the controller asks Unraid's release server (`releases.unraid.net`) and sends only the installed
 version.
+
+With [controls](#controls) on, you can install some of them from the same page. It asks first, and updates on the same
+system go one after another:
+
+| What | How it's installed | If it goes wrong |
+|---|---|---|
+| Procyon apps | Procyon's own updater. The token needs the access "Start, stop and update", in Procyon releases after v0.6.2 | Procyon goes back to the old version by itself |
+| Unraid containers | The same script as the button on Unraid's Docker page | The page says so. Going back is up to you, so keep backups |
+
+Everything else opens on the system itself: Unraid and Procyon releases, server and Proxmox packages, and plugins. Those
+can need a restart or change the whole server, and no narrow credential covers them. The controller doesn't update its
+own container either.
+
+## Logs
+
+The Logs page shows what a server, container or app writes down. It follows along live, finds text, and can show only
+warnings and errors. It uses the read-only credentials and stores nothing.
+
+| System | What it shows | Good to know |
+|---|---|---|
+| Procyon | The system log, the kernel, Procyon itself, failed services, and each app and container | Procyon sends about 12 KB at a time. Search looks further back |
+| Proxmox VE | Every node's tasks, and what Proxmox did with each guest | A node's system log needs one more right, `Sys.Syslog`, in a role of its own on path `/`. Logs inside guests aren't visible |
+| Ringtail | Each game server's console, and its last 10 crashes | Ringtail keeps the last 1000 console lines, and starts empty when it restarts |
+| Unraid | The files in `/var/log`, and each container | Unraid's API leaves out what a container writes to its error output |
+
+The controller hides passwords, tokens, keys and one-time codes, its own setup code included, before a log leaves it.
+It recognizes them by their name or shape, so one can still slip through. Read a log before you share it.
 
 ## Controls
 
@@ -107,9 +143,13 @@ the read-only one, and the controller refuses one that can do much more than it 
 
 | System | What the control credential may do |
 |---|---|
-| Procyon | A token with the access "Start and stop" |
-| Unraid | An API key with the Viewer role, plus Update for Docker and VMs. Unraid has nothing narrower |
+| Procyon | A token with the access "Start, stop and update", or "Start and stop" to leave out updates |
+| Unraid | An API key with the Viewer role, plus Update for Docker and VMs, and for Array if it may start and stop the array. Unraid has nothing narrower |
 | Proxmox VE | An API token with `VM.PowerMgmt` and `VM.Audit` only |
+| Ringtail | An API token that can control servers, best from a separate account with Operate access. It could also send console commands and make backups, because Ringtail has nothing narrower, but the controller doesn't do that |
+| Printers | No credential, only a name to show the printer. Cancel jobs, and on printers that support it, pause, resume, and blink or beep |
+| Technitium DNS | A token whose user may change Allowed, Blocked, Cache, the zones you choose and, for pausing, Settings |
+| AdGuard Home | Its full login, because it has no other kind |
 
 These credentials are encrypted with a **vault passphrase** that isn't stored anywhere. The vault opens for 15 minutes
 when you enter it. If you lose the passphrase, the control credentials are gone and you have to make new ones.
@@ -117,6 +157,92 @@ when you enter it. If you lose the passphrase, the control credentials are gone 
 Virtual machines are asked to shut down cleanly and are never forced off. Every action and its result goes in the
 activity log. The controller has no buttons for its own container, as long as that is called `den-controller`, because
 nothing could start it again from here.
+
+## Shutdown
+
+The Shutdown page stops things in a safe order and shows each step:
+
+1. Check every credential and server. If one fails, nothing is stopped.
+2. Stop game servers, virtual machines, containers, and then databases, and wait until each has stopped.
+3. Stop the Unraid array, and wait until Unraid reports it.
+4. Shut the servers down one by one. The server that runs the controller goes last.
+
+You see the steps before you agree to them. If a step fails, the rest stays on. **Start again what was stopped** brings
+back the array and everything the last run stopped, in reverse order.
+
+Firewalls, DNS servers and reverse proxies keep running until their server goes down, because the next steps may need
+them. The controller recognizes the common ones by name, and you can change the list.
+
+**Shutdown access.** No API here can power a server off, so each server gets its own SSH key. The page shows one line to
+run on the server, which adds the key with a fixed command: it can shut the server down and nothing else. The controller
+tests this, and refuses a key that can run anything more. That is why this key may stay available while the vault is
+locked.
+
+**Power cuts.** This is off until you turn it on. It watches a UPS that Unraid or Procyon reports, and shuts the servers
+down when the battery reaches your limit in two readings in a row. Nobody is there to unlock the vault, so it uses only
+the shutdown keys: each server stops its own guests and array, within its own time limits. If a server fails, it goes on
+with the next one, and if the power returns, the rest stays on. A UPS that can't be read never causes a shutdown.
+
+- Time a full shutdown by hand first, and start well before the battery runs out.
+- Keep each server's own UPS shutdown on as a fallback, set lower than the controller's.
+- Check the time limits on the servers. Unraid forces a shutdown when **Settings → Disk Settings → Shutdown time-out**
+  runs out, and Proxmox stops guests that take longer than their shutdown timeout.
+- The network switch needs battery power too.
+- Give shutdown access an IP address, because names may stop working during a shutdown.
+
+A server that carries the controller's own server as a virtual machine is left out, if that virtual machine has the
+server's name.
+
+## Connections
+
+The Connect page keeps logins for your servers. All of them are encrypted with the vault passphrase, including the ones
+that only read, because the controller can't check what an SSH or SMB user may do. Each login is tried once before it
+is saved, and only ever goes to the server and user it was entered for.
+
+**SSH** opens a terminal in the browser.
+
+- The controller can make a key for you. You add its public half to the server, and the private half never leaves the
+  controller. Your own private key or a password works too.
+- You accept a server's host key once. If it ever changes, the controller refuses to sign in until you accept the new
+  one.
+- Opening a terminal asks for the vault passphrase and for proof that it's you, unless you gave them a few minutes ago.
+- A terminal ends when you leave its page, sign out, lock the vault by hand or remove the connection, and after 30
+  minutes without typing or using the controller.
+- The activity log records when a terminal was open and to which server, but not what was typed in it.
+
+**SMB** browses the shares on a server and downloads files, and the log records each download. The controller never
+changes, adds or deletes files. Give it a user with read-only access. The connection is always signed, so guest access
+doesn't work.
+
+A reverse proxy in front of the controller has to pass WebSockets on, or terminals won't connect.
+
+## Printers
+
+Add a printer by its address, usually `https://192.168.1.x:631`, or `http://` if it has no https. It needs no password.
+The controller speaks IPP, the standard behind AirPrint, so HP, Brother, Canon, Epson and others work the same way. What
+you see depends on what the printer tells: some don't give exact ink levels or their queue. Settings such as Wi-Fi and
+paper trays stay on the printer's own page.
+
+Some printers cancel only jobs that were sent under the same user name as the one you enter for controls.
+
+## DNS servers
+
+With controls on, the page of a Technitium DNS or AdGuard Home server can pause blocking for up to an hour, change local
+names (A, AAAA and CNAME), block or allow domains, and clear the cache. It opens only while the vault is open.
+
+- A pause always ends by itself.
+- The controller reads the server again after every change and says so if the change doesn't show.
+- The last 10 changes to a server can be undone until the controller restarts.
+- It won't change or block the name in `DEN_URL`, so a mistake can't lock you out of the controller.
+- It never changes upstream servers, DHCP or other settings.
+
+Watching works like this:
+
+- **Technitium DNS** uses a token of a user without rights to change anything. Every 30 seconds the controller asks
+  Technitium to look up `localhost` and `example.com`. The check for a read-only token also tries to change a record that
+  doesn't exist in each zone the user can see, because Technitium doesn't list rights on single zones.
+- **AdGuard Home** has no read-only login, so the controller uses none. It asks for `use-application-dns.net`, which
+  AdGuard Home answers itself, and `example.com`. DNS has to be on port 53 at the same address as the web page.
 
 ## Settings
 
@@ -145,7 +271,9 @@ DEN_DATA=./data DEN_KEYS=./keys DEN_HTTP=1 DEN_URL=http://localhost:8420 go run 
 - `internal/plugin`: one file for each type of system
 - `internal/systems`: polling and stored systems
 - `internal/auth`, `internal/vault`, `internal/audit`: sign-in, encrypted credentials, activity log
+- `internal/connections`: saved SSH and SMB logins, terminals and shares
 - `internal/sshx`: the SSH client. It connects only to a server whose host key the caller already trusts
+- `internal/shutdown`: shutdown order, shutdown keys, and the UPS watch
 - `internal/api`: every route, with the level of sign-in it needs
 - `cmd/den-app`, `apps`: the Windows, Linux and Android apps. Raise `apps/VERSION` to release them
 - `web/src`: the web app. All colors, fonts and shapes come from `web/src/themes`

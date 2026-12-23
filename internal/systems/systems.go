@@ -29,6 +29,12 @@ func kind(id string) (plugin.Kind, bool) {
 	return plugin.Kind{}, false
 }
 
+// IsServer reports whether a shutdown can include this kind of system.
+func IsServer(id string) bool {
+	k, _ := kind(id)
+	return k.Server
+}
+
 type System struct {
 	ID       string `json:"id"`
 	Kind     string `json:"kind"`
@@ -44,7 +50,9 @@ type System struct {
 	Jobs    []Job  `json:"jobs,omitempty"`
 	// Updates is how many updates were found, or -1 while that is unknown.
 	Updates int `json:"updates"`
-	pin     string
+	// Logs is null, or the kinds of guest that have logs besides the system itself.
+	Logs []string `json:"logs"`
+	pin  string
 }
 
 // Status is the result of the latest check.
@@ -85,6 +93,7 @@ type Manager struct {
 	mu    sync.RWMutex
 	live  map[string]*running
 	jobs  map[string]map[string]*Job // by system, then guest
+	turns map[string]chan struct{}   // by system, held by the update that is running
 	wait  sync.WaitGroup
 	root  context.Context
 }
@@ -100,7 +109,7 @@ type running struct {
 }
 
 func New(ctx context.Context, db *sql.DB, v *vault.Vault) (*Manager, error) {
-	m := &Manager{db: db, vault: v, live: map[string]*running{}, jobs: map[string]map[string]*Job{}, root: ctx}
+	m := &Manager{db: db, vault: v, live: map[string]*running{}, jobs: map[string]map[string]*Job{}, turns: map[string]chan struct{}{}, root: ctx}
 	list, err := m.load("")
 	if err != nil {
 		return nil, err
@@ -126,6 +135,9 @@ func (m *Manager) load(id string) ([]System, error) {
 		s.Pinned = s.pin != ""
 		k, _ := kind(s.Kind)
 		s.KindName = k.Name
+		if k.Logs != nil {
+			s.Logs = k.Logs.Guests
+		}
 		out = append(out, s)
 	}
 	return out, rows.Err()
@@ -249,7 +261,7 @@ func (m *Manager) check(ctx context.Context, in *Input) (k plugin.Kind, verified
 	}
 	if strings.HasPrefix(in.URL, "http://") {
 		in.Pin = ""
-		if !in.AllowHTTP {
+		if !in.AllowHTTP && k.HasSecret() {
 			return k, false, InputError{ErrHTTP}
 		}
 	}
@@ -368,6 +380,7 @@ func (m *Manager) Remove(id string) error {
 		delete(m.live, id)
 	}
 	delete(m.jobs, id)
+	delete(m.turns, id)
 	return nil
 }
 

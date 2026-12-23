@@ -34,14 +34,27 @@ type Kind struct {
 	// Control is nil for systems the controller can only watch.
 	Control *Control `json:"control"`
 
+	// Server marks a machine that a shutdown can include: it runs other things
+	// and takes a restricted SSH key. Leave it off for firewalls and switches.
+	Server bool `json:"-"`
+
 	// ReadOnly checks what the credential may do. It returns ErrTooPowerful
 	// when it can change things and ErrUnverified when the system won't say.
 	ReadOnly func(context.Context, *Client) error `json:"-"`
 	// Updates lists what has a newer version. With now set, the system checks
 	// again first, if a read-only credential can ask for that.
 	Updates func(ctx context.Context, c *Client, now bool) (*Updates, error) `json:"-"`
+	// Logs is nil for systems whose logs can't be read.
+	Logs *Logs `json:"-"`
 	// Fetch reads the current state.
 	Fetch func(context.Context, *Client) (*Snapshot, error) `json:"-"`
+}
+
+// HasSecret tells whether watching or controlling this kind of system ever
+// sends it a secret, and so whether the connection should be encrypted.
+func (k Kind) HasSecret() bool {
+	secret := func(f Field) bool { return f.Secret }
+	return slices.ContainsFunc(k.Fields, secret) || k.Control != nil && slices.ContainsFunc(k.Control.Fields, secret)
 }
 
 var kinds []Kind
@@ -75,9 +88,9 @@ type Node struct {
 type Guest struct {
 	ID     string `json:"id"` // what Control.Act takes
 	Name   string `json:"name"`
-	Kind   string `json:"kind"` // container, vm, lxc or app
+	Kind   string `json:"kind"` // container, vm, lxc, app, game, printer or job
 	Node   string `json:"node,omitempty"`
-	State  string `json:"state"` // running, stopped, paused or problem
+	State  string `json:"state"` // running, stopped, paused, waiting or problem
 	Detail string `json:"detail,omitempty"`
 	Update bool   `json:"update,omitempty"`
 	// Actions are the ones that make sense in this state.
@@ -95,6 +108,22 @@ type Store struct {
 	Detail string  `json:"detail,omitempty"`
 }
 
+// Array is a storage array that can be stopped apart from its server.
+type Array struct {
+	State string `json:"state"` // started, stopped or other
+	// Busy says what stopping it would interrupt, such as "a parity check (40%)".
+	Busy string `json:"busy,omitempty"`
+}
+
+// Supply is a printer's ink, toner or waste container.
+type Supply struct {
+	Name   string  `json:"name"`
+	Level  float64 `json:"level"`           // percent left, or percent full for waste; -1 unknown
+	Waste  bool    `json:"waste,omitempty"` // it fills up instead of running out
+	State  string  `json:"state"`           // ok, warn, bad or idle
+	Detail string  `json:"detail,omitempty"`
+}
+
 type Issue struct {
 	Level string `json:"level"` // warn or bad
 	Text  string `json:"text"`
@@ -106,7 +135,11 @@ type Snapshot struct {
 	Nodes   []Node  `json:"nodes"`
 	Guests  []Guest `json:"guests"`
 	Stores  []Store `json:"stores"`
+	UPS     []UPS   `json:"ups"`
 	Issues  []Issue `json:"issues"`
+	Array   *Array  `json:"array,omitempty"`
+
+	Supplies []Supply `json:"supplies,omitempty"` // printers only
 }
 
 func (s *Snapshot) Warn(f string, a ...any) {
@@ -145,7 +178,17 @@ type Client struct {
 
 const maxBody = 16 << 20
 
-// Do sends a request and returns the body of a 200 answer.
+// StatusError is an answer that says the request failed.
+type StatusError struct {
+	Code int
+	Body []byte
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("the system answered with an error (HTTP %d)", e.Code)
+}
+
+// Do sends a request and returns the body of a 200 or 202 answer.
 func (c *Client) Do(ctx context.Context, method, path string, h http.Header, body io.Reader) ([]byte, error) {
 	r, err := http.NewRequestWithContext(ctx, method, c.Base+path, body)
 	if err != nil {
@@ -171,8 +214,8 @@ func (c *Client) Do(ctx context.Context, method, path string, h http.Header, bod
 		return nil, ErrAuth
 	case res.StatusCode >= 300 && res.StatusCode < 400:
 		return nil, fmt.Errorf("the system redirects to %s: use that address instead", origin(res.Header.Get("Location")))
-	case res.StatusCode != 200:
-		return nil, fmt.Errorf("the system answered with an error (HTTP %d)", res.StatusCode)
+	case res.StatusCode != 200 && res.StatusCode != 202:
+		return nil, &StatusError{res.StatusCode, b}
 	}
 	return b, nil
 }

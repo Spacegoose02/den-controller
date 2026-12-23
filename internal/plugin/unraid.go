@@ -23,18 +23,27 @@ var Unraid = Kind{
 	},
 	Fields: []Field{{Name: "key", Label: "API key", Secret: true}},
 	Control: &Control{
+		Does: "start, stop, restart and update things",
 		Setup: []string{
 			"In Unraid, open Settings → Management Access → API Keys and create a second key.",
-			"Give it the Viewer role. Under permissions, add only Update for Docker and for VMs.",
-			"Unraid can't limit a key further, so this one could also pause or update containers. The controller never does.",
+			"Give it the Viewer role. Under permissions, add only Update for Docker and for VMs. Add Update for Array too if the controller may start and stop the array.",
+			"Unraid can't limit a key further, so this one could also pause containers, or start a parity check. The controller never does.",
 		},
 		Fields: []Field{{Name: "key", Label: "API key", Secret: true}},
 		Check:  unraidCheck,
 		Act:    unraidAct,
+		Array:  &ArrayControl{Check: unraidArrayCheck, Act: unraidArray},
+
+		Install:  unraidInstall,
+		Installs: []string{"container"},
+
+		InstallNote: "Unraid can't go back to the old version by itself, so have a backup of anything important.",
 	},
+	Server:   true,
 	ReadOnly: unraidReadOnly,
 	Fetch:    unraidFetch,
 	Updates:  unraidUpdates,
+	Logs:     unraidLogs,
 }
 
 // num reads numbers that Unraid sends as either JSON numbers or strings.
@@ -106,7 +115,7 @@ func unraidCheck(ctx context.Context, c *Client) error {
 	}
 	for _, x := range r.Me.Roles {
 		if x != "VIEWER" && x != "GUEST" {
-			return fmt.Errorf("%w: it has the %s role. Use only the Viewer role, with Update for Docker and VMs", ErrTooMuch, strings.ToLower(x))
+			return fmt.Errorf("%w: it has the %s role. Use only the Viewer role, with Update for Docker, VMs and Array", ErrTooMuch, strings.ToLower(x))
 		}
 	}
 	able := false
@@ -117,8 +126,9 @@ func unraidCheck(ctx context.Context, c *Client) error {
 			case strings.HasPrefix(a, "READ"):
 			case strings.HasPrefix(a, "UPDATE") && (p.Resource == "DOCKER" || p.Resource == "VMS"):
 				able = true
+			case strings.HasPrefix(a, "UPDATE") && p.Resource == "ARRAY":
 			default:
-				return fmt.Errorf("%w: it may also %s %s. Allow only Update for Docker and VMs", ErrTooMuch,
+				return fmt.Errorf("%w: it may also %s %s. Allow only Update for Docker, VMs and Array", ErrTooMuch,
 					strings.ToLower(strings.ReplaceAll(a, "_", " ")), strings.ToLower(p.Resource))
 			}
 		}
@@ -165,6 +175,107 @@ func unraidAct(ctx context.Context, c *Client, id, action string) error {
 	return errors.New("unknown guest")
 }
 
+func unraidArrayCheck(ctx context.Context, c *Client) error {
+	var r unraidRights
+	if err := unraidQuery(ctx, c, unraidMe, &r); err != nil {
+		return err
+	}
+	for _, p := range r.Me.Permissions {
+		for _, a := range p.Actions {
+			if p.Resource == "ARRAY" && strings.HasPrefix(strings.ToUpper(a), "UPDATE") {
+				return nil
+			}
+		}
+	}
+	return ErrNoArray
+}
+
+func unraidArray(ctx context.Context, c *Client, action string) error {
+	want := map[string]string{Start: "START", Stop: "STOP"}[action]
+	if want == "" {
+		return errors.New("unknown action")
+	}
+	var r any
+	err := unraidCall(ctx, c, "mutation{array{setState(input:{desiredState:"+want+"}){state}}}", nil, &r)
+	if err == nil || errors.Is(err, ErrAuth) || strings.HasPrefix(err.Error(), "Unraid said") {
+		return err
+	}
+	// Stopping can take longer than Unraid's web server waits for its own API.
+	return fmt.Errorf("%w (%v)", ErrUnsure, err)
+}
+
+// How long to look for the new container after Unraid's answer was lost, for
+// example because a download outlasted a proxy's patience.
+var unraidLook, unraidGap = 15 * time.Minute, 5 * time.Second
+
+// unraidInstall updates a container the way Unraid's own Docker page does.
+func unraidInstall(ctx context.Context, c *Client, id string) error {
+	kind, id, _ := strings.Cut(id, "/")
+	if kind != "container" || id == "" {
+		return errors.New("unknown container")
+	}
+	list := func() (map[string]string, error) { // IDs by name
+		var r struct {
+			Docker struct {
+				Containers []struct {
+					ID    string
+					Names []string
+				}
+			}
+		}
+		if err := unraidQuery(ctx, c, `{docker{containers{id names}}}`, &r); err != nil {
+			return nil, err
+		}
+		out := map[string]string{}
+		for _, x := range r.Docker.Containers {
+			if len(x.Names) > 0 {
+				out[x.Names[0]] = x.ID
+			}
+		}
+		return out, nil
+	}
+	have, err := list()
+	if err != nil {
+		return err
+	}
+	name := ""
+	for n, x := range have {
+		if x == id {
+			name = n
+		}
+	}
+	if name == "" {
+		return errors.New("this container isn't there any more. Check for updates again")
+	}
+	var r struct {
+		Docker struct{ UpdateContainer struct{ ID string } }
+	}
+	err = unraidCall(ctx, c, "mutation($id:PrefixedID!){docker{updateContainer(id:$id){id}}}", map[string]any{"id": id}, &r)
+	switch {
+	case err == nil && r.Docker.UpdateContainer.ID != id:
+		return nil
+	case err == nil:
+		// Unraid's script reports success even when a download fails, but an
+		// update always makes a new container.
+		return errors.New("Unraid kept the old container, so the update wasn't installed. Try it on Unraid's Docker page to see why")
+	case strings.Contains(err.Error(), "Cannot query field"):
+		return errors.New("this version of Unraid can't update containers from outside. Update Unraid first")
+	case errors.Is(err, ErrAuth) || strings.HasPrefix(err.Error(), "Unraid said"):
+		return err
+	}
+	for end := time.Now().Add(unraidLook); time.Now().Before(end); {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(unraidGap):
+		}
+		if now, e := list(); e == nil && now[name] != "" && now[name] != id {
+			return nil
+		}
+	}
+	return fmt.Errorf("the controller lost track of this update (%w). Look at it on Unraid's Docker page", err)
+}
+
 func unraidReadOnly(ctx context.Context, c *Client) error {
 	var r unraidRights
 	if err := unraidQuery(ctx, c, unraidMe, &r); err != nil {
@@ -200,6 +311,13 @@ type unraidDisk struct {
 	FsSize, FsUsed      num
 	Size                num
 	IsSpinning          *bool
+}
+
+// unraidUPS splits a status into apcupsd's words. Unraid passes on what apcupsd
+// says, but its API describes "On Battery" and the like, so both are read. On
+// its own, "Low Battery" doesn't say that the power is out.
+func unraidUPS(status string) []string {
+	return strings.Fields(strings.NewReplacer(",", " ", "ON BATTERY", "ONBATT", "LOW BATTERY", "LOWBATT", "REPLACE BATTERY", "REPLACEBATT").Replace(strings.ToUpper(status)))
 }
 
 func unraidFetch(ctx context.Context, c *Client) (*Snapshot, error) {
@@ -257,9 +375,12 @@ func unraidFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 		a := arr.Array
 		state = "Array " + strings.ToLower(strings.ReplaceAll(a.State, "_", " "))
 		as := "ok"
+		s.Array = &Array{State: "other"}
 		switch a.State {
 		case "STARTED":
+			s.Array.State = "started"
 		case "STOPPED":
+			s.Array.State = "stopped"
 			as = "idle"
 			s.Warn("The array is stopped")
 		default:
@@ -268,6 +389,7 @@ func unraidFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 		}
 		if a.ParityCheckStatus.Running {
 			state += fmt.Sprintf(", parity check %d%%", a.ParityCheckStatus.Progress)
+			s.Array.Busy = fmt.Sprintf("a parity check or disk rebuild (%d%%)", a.ParityCheckStatus.Progress)
 		}
 		used, total := float64(a.Capacity.Kilobytes.Used)*1024, float64(a.Capacity.Kilobytes.Total)*1024
 		s.Stores = append(s.Stores, Store{Name: "Array", Kind: "array", Used: used, Total: total, State: as})
@@ -366,6 +488,23 @@ func unraidFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 				s.Bad("VM %s crashed", v.Name)
 			}
 			s.Guests = append(s.Guests, g)
+		}
+	}
+
+	var ups struct {
+		UPSDevices []struct {
+			ID, Name, Status string
+			Battery          struct{ ChargeLevel, EstimatedRuntime num }
+			Power            struct{ LoadPercentage num }
+		}
+	}
+	// Most servers have no UPS, and older versions can't say, so no answer isn't a problem.
+	if unraidQuery(ctx, c, `{upsDevices{id name status battery{chargeLevel estimatedRuntime} power{loadPercentage}}}`, &ups) == nil {
+		for _, u := range ups.UPSDevices {
+			words := unraidUPS(u.Status)
+			charge := float64(u.Battery.ChargeLevel)
+			s.addUPS(UPS{ID: "ups/" + u.ID, Name: u.Name, State: upsState(words, charge), Charge: charge,
+				Runtime: int64(u.Battery.EstimatedRuntime), Load: float64(u.Power.LoadPercentage), Detail: u.Status}, words)
 		}
 	}
 	if len(missing) > 0 {

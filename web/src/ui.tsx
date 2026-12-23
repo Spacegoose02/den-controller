@@ -10,6 +10,7 @@ const paths = {
   stopped: 'M7 7h10v10H7z',
   up: 'M12 20V5M5 12l7-7 7 7',
   more: 'M4 6h16M4 12h16M4 18h16',
+  down: 'M12 4v15M5 12l7 7 7-7',
   play: 'M8 5l11 7-11 7z',
   server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',
   log: 'M5 6h14M5 12h14M5 18h9',
@@ -19,6 +20,7 @@ const paths = {
   plus: 'M12 5v14M5 12h14',
   back: 'M15 5l-7 7 7 7',
   out: 'M10 4H5v16h5M14 8l4 4-4 4M18 12H9',
+  bulb: 'M9 18h6M10 21h4M12 3a6 6 0 00-3.500 10.900V16h7v-2.100A6 6 0 0012 3',
   sync: 'M20 11a8 8 0 00-14-4L4 9M4 4v5h5M4 13a8 8 0 0014 4l2-2M20 20v-5h-5',
 }
 export type IconName = keyof typeof paths
@@ -45,7 +47,7 @@ export const StateTag = ({ state }: { state: State }) => {
   return <Tag tone={tone} icon={icon}>{word}</Tag>
 }
 
-type Btn = ButtonHTMLAttributes<HTMLButtonElement> & { look?: 'main' | 'danger' | 'quiet'; icon?: IconName }
+type Btn = ButtonHTMLAttributes<HTMLButtonElement> & { look?: 'main' | 'danger' | 'quiet'; icon?: IconName | { path: string } }
 export const Button = ({ look, icon, children, className, type = 'button', ...p }: Btn) => (
   <button type={type} className={['btn', look, className].filter(Boolean).join(' ')} {...p}>
     {(icon || look === 'danger') && <Icon name={icon ?? 'warn'} />}{children}
@@ -111,11 +113,12 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
   )
 }
 
-export const Meter = ({ label, value, text }: { label: string; value: number; text?: string }) => (
+/** A full meter is a warning, unless `level` says what it means. */
+export const Meter = ({ label, value, text, level }: { label: string; value: number; text?: string; level?: '' | 'high' | 'full' }) => (
   <div className="metric">
     <div className="lr"><span>{label}</span><span className="num">{value < 0 ? 'unknown' : text ?? Math.round(value) + '%'}</span></div>
     <div className="meter" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value < 0 ? undefined : Math.round(value)}>
-      <i className={value >= 95 ? 'full' : value >= 90 ? 'high' : ''} style={{ width: Math.max(0, Math.min(100, value)) + '%' }} />
+      <i className={level ?? (value >= 95 ? 'full' : value >= 90 ? 'high' : '')} style={{ width: Math.max(0, Math.min(100, value)) + '%' }} />
     </div>
   </div>
 )
