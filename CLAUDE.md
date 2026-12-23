@@ -23,6 +23,9 @@
 - The assistant (`internal/assistant`) never changes a system. Its tools read what the controller knows and leave out
   addresses and credentials, or suggest an action that the owner approves. Text from systems can mislead an AI, so don't add a
   tool that acts, and don't render its answers as HTML or links.
+- SSH goes through `internal/sshx`, which needs a host key that the owner accepted. Never skip that check. Saved logins and
+  terminals are in `internal/connections`. A stored credential is sealed together with its server, port, user and host
+  key, so it can't be sent anywhere else. SMB must stay signed and read-only.
 - Every route in `internal/api` names the sign-in level it needs. Sensitive ones use `confirmed`. Record changes in the
   audit log.
 - Themes come from the theme pack in `web/src/themes`: use its variables, never fixed colors. Don't edit

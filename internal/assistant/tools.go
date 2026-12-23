@@ -465,6 +465,9 @@ func (a *Assistant) activity() (any, error) {
 	out := []obj{}
 	for _, e := range list {
 		o := obj{"at": at(e.At), "what": e.Action, "target": e.Target, "result": e.Result}
+		if e.Action == "Download file" {
+			o["target"] = "" // the name of a private file
+		}
 		// Other details can hold addresses, so they stay here.
 		if e.Action == words[plugin.Start] || e.Action == words[plugin.Stop] || e.Action == words[plugin.Restart] || e.Action == "Update" {
 			o["detail"] = e.Detail
