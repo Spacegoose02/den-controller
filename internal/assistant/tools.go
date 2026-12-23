@@ -450,7 +450,7 @@ func (a *Assistant) updates() (any, error) {
 		}
 		out = append(out, o)
 	}
-	return obj{"now": at(time.Now().Unix()), "systems": out, "note": "Den Controller only lists updates here. The owner installs them."}, nil
+	return obj{"now": at(time.Now().Unix()), "systems": out, "note": "You can't install or suggest an update as an action. The owner installs some of these on the Updates page, and the rest on the system itself."}, nil
 }
 
 func (a *Assistant) activity() (any, error) {
@@ -462,7 +462,7 @@ func (a *Assistant) activity() (any, error) {
 	for _, e := range list {
 		o := obj{"at": at(e.At), "what": e.Action, "target": e.Target, "result": e.Result}
 		// Other details can hold addresses, so they stay here.
-		if e.Action == words[plugin.Start] || e.Action == words[plugin.Stop] || e.Action == words[plugin.Restart] {
+		if e.Action == words[plugin.Start] || e.Action == words[plugin.Stop] || e.Action == words[plugin.Restart] || e.Action == "Update" {
 			o["detail"] = e.Detail
 		}
 		out = append(out, o)
