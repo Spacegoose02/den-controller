@@ -5,7 +5,7 @@ It runs on a computer with one network card in the firewall's LAN, called lan, a
   lab.py prepare            sets both sides up and installs the helper
   lab.py test [times]       runs every test
 """
-import base64, html.parser, http.cookiejar, json, os, re, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import base64, html.parser, http.cookiejar, json, os, re, shlex, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 FW, OUTSIDE = "192.168.1.1", "192.0.2.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,7 +23,7 @@ def sh(cmd, check=True):
 
 
 def fw(command, check=True):
-    return sh(["ssh", *SSH, "-o", "BatchMode=yes", "root@" + FW, command], check)
+    return sh(["ssh", *SSH, "-o", "BatchMode=yes", "root@" + FW, "sh -c " + shlex.quote(command)], check)  # root's own shell is csh
 
 
 class Form(html.parser.HTMLParser):
@@ -92,7 +92,7 @@ def prepare():
     with open(KEYS, "w") as f:
         f.write(keys)
     os.chmod(KEYS, 0o600)
-    fw("/usr/local/etc/rc.reload_all >/dev/null 2>&1", check=False)
+    print(fw("/usr/local/etc/rc.reload_all 2>&1").strip()[-600:])
     outside()
     print("status:", api("denundo/service/status"))
     print("inside to outside:", online())
@@ -120,7 +120,7 @@ def api(path, data=None, user="denctl", timeout=20):
     """Every call is a new connection. Returns the answer, or the HTTP status, or None without an answer."""
     k = json.load(open(KEYS))[user]
     r = urllib.request.Request(f"https://{FW}/api/{path}", None if data is None else json.dumps(data).encode(),
-                               {"Authorization": "Basic " + base64.b64encode(f"{k['key']}:{k['secret']}".encode()).decode(), "Content-Type": "application/json"})
+                               {"Authorization": "Basic " + base64.b64encode(f"{k['key']}:{k['secret']}".encode()).decode(), **({} if data is None else {"Content-Type": "application/json"})})
     try:
         return json.load(urllib.request.urlopen(r, timeout=timeout, context=TLS))
     except urllib.error.HTTPError as e:

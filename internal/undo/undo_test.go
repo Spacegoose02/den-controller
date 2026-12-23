@@ -32,6 +32,7 @@ func newFirewall(t *testing.T) *firewall {
 			t.Skip("needs " + tool)
 		}
 	}
+	t.Parallel()
 	f := &firewall{t, t.TempDir()}
 	script, err := os.ReadFile("helper/undo.sh")
 	if err != nil {
@@ -62,7 +63,7 @@ func (f *firewall) run(args ...string) answer {
 	f.t.Helper()
 	c := exec.Command("sh", append([]string{filepath.Join(f.dir, "undo.sh")}, args...)...)
 	c.Env = append(os.Environ(), "PATH="+f.dir+":"+os.Getenv("PATH"), "DEN_UNDO_DIR="+f.dir+"/state",
-		"DEN_UNDO_CONFIG="+f.dir+"/config.xml", "DEN_UNDO_RELOAD="+f.dir+"/reload")
+		"DEN_UNDO_CONFIG="+f.dir+"/config.xml", "DEN_UNDO_RELOAD="+f.dir+"/reload", "DEN_UNDO_REBOOT="+f.dir+"/reboot")
 	out, err := c.Output()
 	if err != nil {
 		f.t.Fatalf("%v: %v", args, err)
@@ -141,7 +142,6 @@ func TestExpire(t *testing.T) {
 	if testing.Short() {
 		t.Skip("takes 30 seconds")
 	}
-	t.Parallel()
 	f := newFirewall(t)
 	id := f.start("30")
 	time.Sleep(25 * time.Second)
@@ -163,6 +163,18 @@ func TestRestart(t *testing.T) {
 	f.run("boot")
 	if a := f.run("status"); a.Open || a.Last.Result != "restarted" || f.read("config.xml") != before {
 		t.Errorf("after a restart: %+v", a)
+	}
+}
+
+func TestReloadFails(t *testing.T) {
+	f := newFirewall(t)
+	id := f.start("30")
+	f.write("reload", "#!/bin/sh\nexit 1\n")
+	f.write("reboot", "#!/bin/sh\nsh \"${0%/*}/undo.sh\" boot\n")
+	f.run("undo", id)
+	f.wait("restarted")
+	if f.read("config.xml") != before {
+		t.Error("the change is still there")
 	}
 }
 

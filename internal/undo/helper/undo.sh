@@ -11,6 +11,7 @@
 DIR=${DEN_UNDO_DIR:-/conf/den-undo}
 CONFIG=${DEN_UNDO_CONFIG:-/conf/config.xml}
 RELOAD=${DEN_UNDO_RELOAD:-/usr/local/etc/rc.reload_all}
+REBOOT=${DEN_UNDO_REBOOT:-/usr/local/etc/rc.reboot}
 HERE=$(cd "$(dirname "$0")" && pwd)
 SAVED=$DIR/config.xml
 OPEN=$DIR/open     # the id of the change that is open; its presence means "take it back"
@@ -43,7 +44,14 @@ restore() { # id result
 	# OPNsense's own way keeps its history and tells its services. A plain copy
 	# is for settings so broken that OPNsense can't load them.
 	php "$HERE/restore.php" "$SAVED" >/dev/null 2>&1 || cp "$SAVED" "$CONFIG"
-	"$RELOAD" >/dev/null 2>&1
+	if ! "$RELOAD" >"$DIR/reload.log" 2>&1 && sleep 5 && ! "$RELOAD" >>"$DIR/reload.log" 2>&1; then
+		# The old settings are in place but not in use. A restart uses them, and
+		# "boot" puts them back once more, because the change still counts as open.
+		log "Reloading failed, so the firewall restarts to take back change $1"
+		sync
+		"$REBOOT"
+		return 1
+	fi
 	finish "$1" "$2"
 	log "Change $1 is taken back"
 }
