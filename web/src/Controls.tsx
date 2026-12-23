@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, type Action, type CredentialField, type Guest, type Kind, type System } from './api'
+import { Script } from './Script'
 import { Button, Card, Dialog, Field, Note, Tag, useAction, type IconName } from './ui'
 
 type Words = { button: string; busy: string; icon: IconName }
@@ -102,6 +103,7 @@ export function Controls({ s, reload }: { s: System; reload: () => Promise<void>
       {open && (
         <form onSubmit={form(save)}>
           <ol>{c.setup.map(x => <li key={x}>{x}</li>)}</ol>
+          {c.script && <Script text={c.script} />}
           <CredentialFields fields={c.fields} values={secrets} change={setSecrets} />
           {secret && <p className="m">The controller refuses credentials that can do more than it needs.</p>}
           {error && <Note tone="bad">{error}</Note>}

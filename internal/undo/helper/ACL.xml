@@ -1,0 +1,8 @@
+<acl>
+    <page-den-undo>
+        <name>Den Controller: Undo</name>
+        <patterns>
+            <pattern>api/denundo/*</pattern>
+        </patterns>
+    </page-den-undo>
+</acl>

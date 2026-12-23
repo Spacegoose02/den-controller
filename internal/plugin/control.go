@@ -23,9 +23,11 @@ const (
 // vault's locked group.
 type Control struct {
 	// Does says what it is for, when that isn't to start, stop and restart.
-	Does   string   `json:"does,omitempty"`
-	Setup  []string `json:"setup"`
-	Fields []Field  `json:"fields"`
+	Does  string   `json:"does,omitempty"`
+	Setup []string `json:"setup"`
+	// Script holds commands to paste, when a step asks for that.
+	Script string  `json:"script,omitempty"`
+	Fields []Field `json:"fields"`
 	// Check accepts only a credential that can do little more than Act needs.
 	Check func(context.Context, *Client) error `json:"-"`
 	// Act runs an action on the guest with this ID and waits for the result. It

@@ -131,7 +131,8 @@ own container either.
 
 ## Network gear
 
-The controller only looks at network gear, and can't change it yet. Adding a system shows how to make its credential.
+The controller looks at network gear, and can change the [address lists of OPNsense](#changing-opnsense). Adding a system
+shows how to make its credential.
 
 | System | What it shows | Credential |
 |---|---|---|
@@ -146,6 +147,28 @@ The controller only looks at network gear, and can't change it yet. Adding a sys
   restarting a device that doesn't exist, and accepts the app only if the Omada controller refuses each one for lack of
   permission. The Omada log may show these refusals.
 - **OpenWrt:** switches that still use `swconfig` don't share their ports.
+
+### Changing OPNsense
+
+With [controls](#controls) on, the firewall's page can add addresses to its lists and remove them. OPNsense calls such a
+list an alias, and the controller shows those of the types Host(s) and Network(s). Rules that use a list follow it.
+OPNsense goes by the first rule that fits, so a rule that blocks a list belongs above the ones that allow everything.
+
+A change to a firewall can cut everybody off, the controller included, and OPNsense has no undo for that. So the setup
+puts a small helper on the firewall, and every change goes like this:
+
+1. The helper saves the firewall's settings and starts a timer of 90 seconds.
+2. The controller makes the change and asks you whether everything still works.
+3. If you press **Keep it**, the change stays. If you press **Undo now** or do nothing, the helper puts the old settings
+   back. It runs on the firewall itself, so it needs no connection to anything. A firewall that loses power in between
+   starts with the old settings.
+
+An undo puts back all of the firewall's settings. If somebody changes something else in OPNsense during those 90 seconds,
+that is undone too.
+
+The helper is in [`internal/undo/helper`](internal/undo/helper). To take it off the firewall, run
+`sh /usr/local/opnsense/scripts/den/install.sh remove` there as root. A fresh installation of OPNsense doesn't have it, so
+paste the commands again after one.
 
 ## Logs
 
@@ -200,6 +223,7 @@ the read-only one, and the controller refuses one that can do much more than it 
 | Procyon | A token with the access "Start, stop and update", or "Start and stop" to leave out updates |
 | Unraid | An API key with the Viewer role, plus Update for Docker and VMs, and for Array if it may start and stop the array. Unraid has nothing narrower |
 | Proxmox VE | An API token with `VM.PowerMgmt` and `VM.Audit` only |
+| OPNsense | An API key of a second user with **Den Controller: Undo** and **Firewall: Alias: Edit**. See [Changing OPNsense](#changing-opnsense) |
 | Ringtail | An API token that can control servers, best from a separate account with Operate access. It could also send console commands and make backups, because Ringtail has nothing narrower, but the controller doesn't do that |
 | Printers | No credential, only a name to show the printer. Cancel jobs, and on printers that support it, pause, resume, and blink or beep |
 | Technitium DNS | A token whose user may change Allowed, Blocked, Cache, the zones you choose and, for pausing, Settings |

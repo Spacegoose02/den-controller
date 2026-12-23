@@ -3,13 +3,11 @@ package plugin
 import (
 	"cmp"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
 	"maps"
-	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
@@ -26,26 +24,24 @@ var OPNsense = Kind{
 		"Press the ticket icon next to the user to create an API key. The browser downloads a file with the key and the secret.",
 		"Optional: to also see whether each gateway is online, add System: Gateways and System: Deny config write. OPNsense has no look-only right for gateways, so the controller then asks you to confirm that this is what you want.",
 	},
-	Fields: []Field{
-		{Name: "key", Label: "API key", Help: "The part after key= in the file"},
-		{Name: "secret", Label: "API secret", Help: "The part after secret= in the file", Secret: true},
-	},
+	Fields:   opnFields,
 	ReadOnly: opnReadOnly,
 	Fetch:    opnFetch,
 	Updates:  opnUpdates,
+	Control:  &opnChanges,
+}
+
+var opnFields = []Field{
+	{Name: "key", Label: "API key", Help: "The part after key= in the file"},
+	{Name: "secret", Label: "API secret", Help: "The part after secret= in the file", Secret: true},
 }
 
 func opnGet(ctx context.Context, c *Client, path string, out any) error {
-	key, err := c.Secret("key")
+	h, err := opnAuth(c)
 	if err != nil {
 		return err
 	}
-	secret, err := c.Secret("secret")
-	if err != nil {
-		return err
-	}
-	b, err := c.Do(ctx, "GET", "/api/"+path, http.Header{
-		"Authorization": {"Basic " + base64.StdEncoding.EncodeToString([]byte(key+":"+secret))}}, nil)
+	b, err := c.Do(ctx, "GET", "/api/"+path, h, nil)
 	if err != nil {
 		return err
 	}
@@ -67,32 +63,47 @@ var opnLook = []string{
 
 const opnGateways = "/ui/routing/configuration"
 
-// opnReadOnly looks at the menu, which every user may read and which holds
-// only the pages that this user may open.
-func opnReadOnly(ctx context.Context, c *Client) error {
+type opnPage struct{ url, name string }
+
+// opnPages reads the menu, which every user may read and which holds only the
+// pages that this user may open.
+func opnPages(ctx context.Context, c *Client) ([]opnPage, error) {
 	var menu []struct {
 		URL        string
 		Name       string `json:"VisibleName"`
 		Breadcrumb string
 	}
 	if err := opnGet(ctx, c, "core/menu/search", &menu); err != nil {
-		return err
+		return nil, err
 	}
-	var extra []string
-	logout, gateways := false, false
+	var pages []opnPage
 	for _, m := range menu {
 		u, _, _ := strings.Cut(m.URL, "#")
 		if len(u) > 1 {
 			u = strings.TrimSuffix(u, "/")
 		}
+		if u != "" {
+			pages = append(pages, opnPage{u, cmp.Or(m.Breadcrumb, m.Name, u)})
+		}
+	}
+	return pages, nil
+}
+
+func opnReadOnly(ctx context.Context, c *Client) error {
+	pages, err := opnPages(ctx, c)
+	if err != nil {
+		return err
+	}
+	var extra []string
+	logout, gateways := false, false
+	for _, p := range pages {
 		switch {
-		case u == "":
-		case u == "/index.php?logout":
+		case p.url == "/index.php?logout":
 			logout = true
-		case u == opnGateways:
+		case p.url == opnGateways:
 			gateways = true
-		case !slices.Contains(opnLook, u):
-			extra = append(extra, cmp.Or(m.Breadcrumb, m.Name, u))
+		case !slices.Contains(opnLook, p.url):
+			extra = append(extra, p.name)
 		}
 	}
 	switch {
