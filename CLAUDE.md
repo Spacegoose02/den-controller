@@ -13,6 +13,9 @@
   to date". Update IDs match guest IDs, so that installing can be added as a control later.
 - Vault groups: "always" holds read-only credentials and opens with the key file. "locked" needs the passphrase and is
   for anything that can change a system. Never put a powerful credential in "always".
+- SSH goes through `internal/sshx`, which needs a host key that the owner accepted. Never skip that check. Saved logins and
+  terminals are in `internal/connections`. A stored credential is sealed together with its server, port, user and host
+  key, so it can't be sent anywhere else. SMB must stay signed and read-only.
 - Every route in `internal/api` names the sign-in level it needs. Sensitive ones use `confirmed`. Record changes in the
   audit log.
 - Themes come from the theme pack in `web/src/themes`: use its variables, never fixed colors. Don't edit

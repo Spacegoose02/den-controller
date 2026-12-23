@@ -43,6 +43,8 @@ type Server struct {
 	Proxies []netip.Prefix
 
 	routes map[string]level
+	// onLock runs when the owner locks the vault by hand.
+	onLock []func()
 }
 
 type ctxKey struct{}
@@ -282,9 +284,14 @@ func (s *Server) wrap(l level, f handler) http.HandlerFunc {
 			reply(w, 0, err)
 			return
 		}
-		reply(w, 200, v)
+		if v != handled {
+			reply(w, 200, v)
+		}
 	}
 }
+
+// handled is what a handler returns when it has written the answer itself.
+var handled any = new(int)
 
 func reply(w http.ResponseWriter, status int, v any) {
 	if err, ok := v.(error); ok {
@@ -739,6 +746,9 @@ func (s *Server) vaultUnlock(_ http.ResponseWriter, r *http.Request) (any, error
 
 func (s *Server) vaultLock(_ http.ResponseWriter, r *http.Request) (any, error) {
 	s.Vault.Lock()
+	for _, f := range s.onLock {
+		f()
+	}
 	s.note(r, "", "Lock vault", "", nil, "")
 	return nil, nil
 }

@@ -8,6 +8,7 @@ can also start, stop and restart what runs there.
 - Status, load, containers, virtual machines, disks and problems for every server on one page
 - Every available update in one place: servers, packages, containers, apps and plugins
 - Start, stop and restart containers, apps and virtual machines, with a question before anything goes down
+- Saved SSH connections with a terminal in the browser, and saved SMB connections to browse shares and download files
 - Sign-in with a passkey, or with a password plus an authenticator app
 - Credentials stored encrypted, and an activity log that shows tampering
 - 58 themes: nuclear, retro, cyberpunk, modern and more
@@ -101,6 +102,29 @@ Virtual machines are asked to shut down cleanly and are never forced off. Every 
 activity log. The controller has no buttons for its own container, as long as that is called `den-controller`, because
 nothing could start it again from here.
 
+## Connections
+
+The Connect page keeps logins for your servers. All of them are encrypted with the vault passphrase, including the ones
+that only read, because the controller can't check what an SSH or SMB user may do. Each login is tried once before it
+is saved, and only ever goes to the server and user it was entered for.
+
+**SSH** opens a terminal in the browser.
+
+- The controller can make a key for you. You add its public half to the server, and the private half never leaves the
+  controller. Your own private key or a password works too.
+- You accept a server's host key once. If it ever changes, the controller refuses to sign in until you accept the new
+  one.
+- Opening a terminal asks for the vault passphrase and for proof that it's you, unless you gave them a few minutes ago.
+- A terminal ends when you leave its page, sign out, lock the vault by hand or remove the connection, and after 30
+  minutes without typing or using the controller.
+- The activity log records when a terminal was open and to which server, but not what was typed in it.
+
+**SMB** browses the shares on a server and downloads files, and the log records each download. The controller never
+changes, adds or deletes files. Give it a user with read-only access. The connection is always signed, so guest access
+doesn't work.
+
+A reverse proxy in front of the controller has to pass WebSockets on, or terminals won't connect.
+
 ## Settings
 
 | Variable | Default | What it does |
@@ -128,6 +152,7 @@ DEN_DATA=./data DEN_KEYS=./keys DEN_HTTP=1 DEN_URL=http://localhost:8420 go run 
 - `internal/plugin`: one file for each type of system
 - `internal/systems`: polling and stored systems
 - `internal/auth`, `internal/vault`, `internal/audit`: sign-in, encrypted credentials, activity log
+- `internal/connections`: saved SSH and SMB logins, terminals and shares
 - `internal/sshx`: the SSH client. It connects only to a server whose host key the caller already trusts
 - `internal/api`: every route, with the level of sign-in it needs
 - `web/src`: the web app. All colors, fonts and shapes come from `web/src/themes`
