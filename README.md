@@ -20,8 +20,7 @@ Don't forward its port on your router. To reach it from outside, use a VPN such 
 
 ### On Procyon
 
-1. Add a multi-container app and paste [`compose.yaml`](compose.yaml). The first start builds the image, which takes a
-   few minutes.
+1. Add an app, choose **Multi-container (compose)**, and paste [`compose.yaml`](compose.yaml).
 2. Open `https://<server>:8420`, accept the certificate warning, and enter the setup code from the app's log.
 
 To use passkeys, give it a name with Procyon's own reverse proxy:
@@ -48,16 +47,22 @@ That is true of any host. Keep the credentials you store read-only.
 In Unraid's terminal:
 
 ```sh
-docker build -t den-controller https://github.com/Spacegoose02/den-controller.git#main
 docker run -d --name den-controller --restart unless-stopped \
   -p 8420:8420 --user 99:100 --read-only --cap-drop ALL --security-opt no-new-privileges \
   -v /mnt/user/appdata/den-controller/data:/data \
   -v /mnt/user/appdata/den-controller/keys:/keys \
-  den-controller
+  ghcr.io/spacegoose02/den-controller:latest
 docker logs den-controller
 ```
 
-Create the two folders first and give them to `99:100`. The container stops with an explanation if it can't write to them.
+Create the two folders first and give them to `99:100`:
+
+```sh
+mkdir -p /mnt/user/appdata/den-controller/{data,keys}
+chown -R 99:100 /mnt/user/appdata/den-controller
+```
+
+The container stops with an explanation if it can't write to them.
 
 A controller hosted on Unraid goes offline when the array stops, because Docker stops with it.
 

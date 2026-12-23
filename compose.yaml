@@ -1,9 +1,7 @@
 services:
   den-controller:
-    # Builds from the public source, so there is nothing to clone or sign in to.
-    # To build a local copy instead: build: .
-    build: https://github.com/Spacegoose02/den-controller.git#main
-    image: den-controller
+    # To build a local copy instead, replace this line with: build: .
+    image: ghcr.io/spacegoose02/den-controller:latest
     container_name: den-controller
     restart: unless-stopped
     ports:
