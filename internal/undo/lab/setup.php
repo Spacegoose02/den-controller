@@ -1,7 +1,7 @@
 <?php
 
 // Prepares the test firewall: a fixed outside address, no built-in protection against locking yourself out,
-// and two keys, one with the rights that Den Controller needs and one that can only read.
+// and three keys: one that can also change rules, one with only the rights that Den Controller asks for, and one that can only read.
 require_once('script/load_phalcon.php');
 
 use OPNsense\Auth\User;
@@ -39,6 +39,7 @@ $users->serializeToConfig(false, true);
 
 $rights = [
     'denctl' => 'page-den-undo,page-filter-api,page-firewall-alias-edit',
+    'denlist' => 'page-den-undo,page-firewall-alias-edit',
     'denread' => 'page-system-login-logout,page-status-trafficgraph,page-system-status',
 ];
 $keys = [];

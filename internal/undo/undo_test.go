@@ -228,3 +228,24 @@ func TestBroken(t *testing.T) {
 		}
 	}
 }
+
+func TestCommands(t *testing.T) {
+	text := Commands()
+	for _, l := range strings.Split(text, "\n") {
+		if len(l) > 250 {
+			t.Errorf("a line of %d characters doesn't fit a terminal", len(l))
+		}
+	}
+	// Unpack them the way the firewall does, without installing anything.
+	root := t.TempDir()
+	text = strings.NewReplacer("&& sh /root/den-undo/install.sh", "&& cp -r "+root+"/den-undo "+root+"/out", "/root", root).Replace(text)
+	if out, err := exec.Command("sh", "-c", text).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for _, name := range []string{"undo.sh", "install.sh", "restore.php", "actions_denundo.conf", "ServiceController.php", "ACL.xml", "01-den-undo"} {
+		want, _ := os.ReadFile("helper/" + name)
+		if got, err := os.ReadFile(root + "/out/" + name); err != nil || len(want) == 0 || string(got) != string(want) {
+			t.Errorf("%s didn't arrive whole: %v", name, err)
+		}
+	}
+}

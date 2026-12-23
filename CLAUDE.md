@@ -19,6 +19,9 @@
   purpose. Read `s.Health` when a request or check runs, not in `feature`.
 - DNS servers: a plugin adds itself to `dnsKinds`. Changes go through `DNSChange.Prepare`, which protects the
   controller's own name, and `internal/dns`, which reads back and offers undo. Never add upstream servers or DHCP there.
+- Firewalls: a plugin adds itself to `firewallKinds`. Every change goes through `internal/firewall`, and the firewall itself
+  must take it back unless the owner keeps it in time. For OPNsense that is the helper in `internal/undo`. Prove a new
+  kind of change on a test firewall with `internal/undo/lab` before it is switched on. Never try one on the owner's own.
 - AdGuard Home's control credential is its full login, because it has no other. The owner approved this exception for
   AdGuard Home only.
 - Logs hold other programs' secrets. Whatever shows or passes on a log gets it from `Systems.ReadLog`, which hides them

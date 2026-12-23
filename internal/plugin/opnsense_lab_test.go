@@ -1,0 +1,181 @@
+package plugin
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Spacegoose02/den-controller/internal/undo"
+)
+
+// TestOPNsenseLab tries the plugin on a real OPNsense: the test firewall that
+// internal/undo/lab/lab.py prepares. DEN_LAB_KEYS names the file with its keys.
+func TestOPNsenseLab(t *testing.T) {
+	file := os.Getenv("DEN_LAB_KEYS")
+	if file == "" {
+		t.Skip("needs the test firewall")
+	}
+	const base, own = "https://192.168.1.1", "192.168.1.50"
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys map[string]map[string]string
+	if err := json.Unmarshal(b, &keys); err != nil {
+		t.Fatal(err)
+	}
+	cert, err := Probe(context.Background(), base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	as := func(user string) *Client {
+		return &Client{Base: base, HTTP: NewHTTP(cert.Fingerprint), Secret: func(n string) (string, error) { return keys[user][n], nil }}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute)
+	defer cancel()
+	must := func(what string, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+
+	// The commands from the page, typed into root's own shell.
+	ssh := exec.CommandContext(ctx, "ssh", "-tt", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", "root@192.168.1.1", "/bin/csh")
+	ssh.Stdin = strings.NewReader(undo.Commands() + "exit\n")
+	out, err := ssh.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), `"ready":true`) {
+		t.Fatalf("the commands: %v\n%s", err, out)
+	}
+
+	// The rights.
+	must("the read-only key", OPNsense.ReadOnly(ctx, as("denread")))
+	must("the control key", OPNsense.Control.Check(ctx, as("denlist")))
+	if err := OPNsense.ReadOnly(ctx, as("denlist")); !errors.Is(err, ErrTooPowerful) {
+		t.Errorf("the control key passes for read-only: %v", err)
+	}
+	if err := OPNsense.Control.Check(ctx, as("denctl")); !errors.Is(err, ErrTooMuch) {
+		t.Errorf("a key that also changes rules: %v", err)
+	}
+	if err := OPNsense.Control.Check(ctx, as("denread")); !errors.Is(err, ErrReadOnly) {
+		t.Errorf("a key that can only look: %v", err)
+	}
+	s, err := OPNsense.Fetch(ctx, as("denread"))
+	must("reading its state", err)
+	text, _ := json.MarshalIndent(s, "", " ")
+	t.Logf("%s", text)
+
+	// A list, and a rule that keeps everything on it away from the firewall.
+	lab := as("denctl")
+	c := as("denlist")
+	read := func() (*FirewallState, AddressList) {
+		t.Helper()
+		c.HTTP.CloseIdleConnections()
+		s, err := opnFirewall(ctx, c)
+		must("reading the lists", err)
+		for _, l := range s.Lists {
+			if l.Name == "lab_list" {
+				return s, l
+			}
+		}
+		return s, AddressList{}
+	}
+	if _, l := read(); l.ID == "" {
+		var a struct{ Result, Status string }
+		must("adding a list", opnPost(ctx, lab, "firewall/alias/addItem", map[string]any{"alias": map[string]string{
+			"enabled": "1", "name": "lab_list", "type": "host", "content": "198.51.100.1\nlocalhost", "description": "Lab, <b>& more</b>"}}, &a))
+		must("using it", opnPost(ctx, lab, "firewall/alias/reconfigure", struct{}{}, &a))
+		must("adding a rule", opnPost(ctx, lab, "firewall/filter/addRule", map[string]any{"rule": map[string]string{
+			"enabled": "1", "action": "block", "quick": "1", "interface": "lan", "direction": "in", "ipprotocol": "inet", "protocol": "any",
+			"source_net": "lab_list", "destination_net": "any", "sequence": "1", "description": "keeps out lab_list"}}, &a))
+		if a.Result != "saved" {
+			t.Fatalf("the rule: %+v", a)
+		}
+		must("using it", opnPost(ctx, lab, "firewall/filter/apply", struct{}{}, &a))
+	}
+	table := func() string {
+		out, _ := exec.CommandContext(ctx, "ssh", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
+			"root@192.168.1.1", "pfctl -t lab_list -T show").Output()
+		return string(out)
+	}
+	try := func(do, address string) error {
+		t.Helper()
+		s, l := read()
+		x := FirewallChange{Do: do, List: l.ID, Address: address}
+		must("preparing "+address, x.Prepare(s))
+		return opnTry(ctx, c, x)
+	}
+	ended := func(want string) {
+		t.Helper()
+		for end := time.Now().Add(150 * time.Second); time.Now().Before(end); time.Sleep(time.Second) {
+			c.HTTP.CloseIdleConnections()
+			look, cancel := context.WithTimeout(ctx, 4*time.Second)
+			h, err := opnHelper(look, c)
+			cancel()
+			if err == nil && !h.Open {
+				if h.Last.Result != want {
+					t.Fatalf("the change ended as %q, not %q", h.Last.Result, want)
+				}
+				return
+			}
+		}
+		t.Fatal("the change is still open")
+	}
+
+	_, l := read()
+	before := l.Items
+	if !slices.Contains(before, "198.51.100.1") || !slices.Contains(before, "localhost") || l.About != "Lab, <b>& more</b>" {
+		t.Errorf("the list: %+v", l)
+	}
+	if slices.Contains(before, "198.51.100.7") { // from the run before
+		must("removing", try(ListRemove, "198.51.100.7"))
+		s, _ := read()
+		must("keeping", opnKeep(ctx, c, s.Open.ID))
+	}
+
+	must("adding", try(ListAdd, "198.51.100.7"))
+	s2, l := read()
+	if s2.Open == nil || !slices.Contains(l.Items, "198.51.100.7") || !strings.Contains(table(), "198.51.100.7") {
+		t.Fatalf("the change isn't in use: %+v %+v %s", s2.Open, l, table())
+	}
+	must("keeping", opnKeep(ctx, c, s2.Open.ID))
+	ended("kept")
+
+	must("removing", try(ListRemove, "198.51.100.1"))
+	if s2, _ = read(); strings.Contains(table(), "198.51.100.1\n") {
+		t.Errorf("still in use: %s", table())
+	}
+	must("undoing", opnUndo(ctx, c, s2.Open.ID))
+	ended("undone")
+	if _, l = read(); !slices.Contains(l.Items, "198.51.100.1") || !strings.Contains(table(), "198.51.100.1\n") {
+		t.Errorf("not back: %+v %s", l, table())
+	}
+
+	// The real danger: a change that shuts this controller out.
+	err = try(ListAdd, own)
+	t.Logf("shutting ourselves out: %v", err)
+	c.HTTP.CloseIdleConnections()
+	look, stop := context.WithTimeout(ctx, 5*time.Second)
+	if _, err := opnHelper(look, c); err == nil {
+		t.Error("the change didn't shut us out, so this proves nothing")
+	}
+	stop()
+	ended("expired")
+	if _, l = read(); slices.Contains(l.Items, own) || strings.Contains(table(), own) {
+		t.Errorf("still shut out: %+v %s", l, table())
+	}
+
+	// OPNsense's own refusal, for something Prepare would have stopped.
+	s2, l = read()
+	bad := FirewallChange{Do: ListAdd, List: l.ID, Address: "not an address!", To: l}
+	if err := opnTry(ctx, c, bad); err == nil || !strings.Contains(err.Error(), "refused the change") {
+		t.Errorf("a bad address: %v", err)
+	}
+	ended("kept")
+}
