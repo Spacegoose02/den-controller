@@ -200,7 +200,7 @@ The helper is in [`internal/undo/openwrt`](internal/undo/openwrt). To take it of
 /etc/init.d/den-switch disable
 rm -rf /etc/den-switch /etc/init.d/den-switch /usr/libexec/rpcd/den-switch /usr/share/rpcd/acl.d/den-switch.json
 sed -i '/den-switch/d' /etc/sysupgrade.conf
-uci delete rpcd.dencontrol; uci commit rpcd; service rpcd restart
+uci delete rpcd.dencontrol; uci commit rpcd; service rpcd restart; sync
 ```
 
 ## Logs
