@@ -126,7 +126,7 @@ func TestTechnitiumCredentials(t *testing.T) {
 	}{
 		{look, denied, nil, ErrReadOnly},
 		{look, missing, ErrTooPowerful, nil}, // rights on a single zone don't show in the session
-		{look, "Something new.", ErrUnverified, ErrReadOnly},
+		{look, "Something new.", ErrUnverified, ErrUnverified},
 		{"", denied, ErrUnverified, ErrReadOnly},
 		{most, missing, ErrTooPowerful, nil},
 		{look + `,"Apps":{"canModify":true}`, denied, ErrTooPowerful, ErrTooMuch},

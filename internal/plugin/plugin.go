@@ -21,6 +21,8 @@ type Field struct {
 	Label  string `json:"label"`
 	Help   string `json:"help"`
 	Secret bool   `json:"secret"`
+	// Optional is only for AutoControl.
+	Optional bool `json:"optional,omitempty"`
 }
 
 // Kind describes a type of system.
