@@ -66,7 +66,7 @@ func TestProcyon(t *testing.T) {
 		"storage_disks": `{"disks":[{"name":"sda","kind":"hdd","partitions":[{"usage":{"size":1000,"used":400}}],
 			"smart":{"status":"failing","temp":41,"warnings":["5 bad sectors"]}}]}`,
 		"doctor_check": `{"results":[{"title":"Backups","status":"warn","summary":"None set up"},{"title":"Old","status":"fail","dismissed":"2026-01-01"},{"title":"Fine","status":"ok"}]}`,
-		"ups_status":   `{"mode":"standalone","chargePercent":62,"flags":["OB","DISCHRG"]}`,
+		"ups_status":   `{"mode":"usb","model":"Back-UPS 1500","chargePercent":62,"runtimeSeconds":900,"loadPercent":31,"flags":["OB","DISCHRG"]}`,
 	}
 	for _, stream := range []bool{false, true} {
 		s, err := Procyon.Fetch(context.Background(), procyon(t, "[]", results, stream))
@@ -82,9 +82,21 @@ func TestProcyon(t *testing.T) {
 		if len(s.Stores) != 1 || s.Stores[0].State != "bad" || s.Stores[0].Used != 400 || s.Stores[0].Temp != 41 {
 			t.Errorf("stores %+v", s.Stores)
 		}
+		if len(s.UPS) != 1 || s.UPS[0] != (UPS{ID: "ups/usb", Name: "Back-UPS 1500", State: UPSBattery, Charge: 62, Runtime: 900, Load: 31, Detail: "OB DISCHRG"}) {
+			t.Errorf("ups %+v", s.UPS)
+		}
 		if !has(s, "warn", "Backups") || has(s, "bad", "Old") || !has(s, "bad", "62%") || has(s, "warn", "didn't return") {
 			t.Errorf("issues %+v", s.Issues)
 		}
+	}
+	// An old reading must not look like a power cut that is happening now.
+	results["ups_status"] = `{"mode":"nut","error":"no answer","chargePercent":62,"flags":["OB"]}`
+	if s, err := Procyon.Fetch(context.Background(), procyon(t, "[]", results, false)); err != nil || len(s.UPS) != 1 || s.UPS[0].State != UPSUnknown || has(s, "bad", "battery") {
+		t.Errorf("stale ups: %v %+v", err, s)
+	}
+	results["ups_status"] = `{"mode":"","note":"No UPS is set up."}`
+	if s, err := Procyon.Fetch(context.Background(), procyon(t, "[]", results, false)); err != nil || len(s.UPS) != 0 {
+		t.Errorf("no ups: %v %+v", err, s)
 	}
 	delete(results, "storage_disks")
 	s, err := Procyon.Fetch(context.Background(), procyon(t, "[]", results, false))
@@ -128,7 +140,8 @@ func TestUnraid(t *testing.T) {
 			"parities":[{"name":"parity2","status":"DISK_NP"}],
 			"disks":[{"name":"disk1","status":"DISK_OK","temp":47,"warning":45,"critical":55,"numErrors":"0","fsSize":10,"fsUsed":"5","isSpinning":true},
 				{"name":"disk2","status":"DISK_DSBL","temp":null,"numErrors":3}],"caches":[]}}`,
-		"docker": `{"docker":{"containers":[{"names":["/web"],"state":"RUNNING","status":"Up 3 hours (unhealthy)"},{"names":["/db"],"state":"RUNNING","status":"Up"}]}}`,
+		"docker":     `{"docker":{"containers":[{"names":["/web"],"state":"RUNNING","status":"Up 3 hours (unhealthy)"},{"names":["/db"],"state":"RUNNING","status":"Up"}]}}`,
+		"upsDevices": `{"upsDevices":[{"id":"Back-UPS","name":"Back-UPS","status":"ONLINE REPLACEBATT","battery":{"chargeLevel":100,"estimatedRuntime":2400},"power":{"loadPercentage":18}}]}`,
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -138,6 +151,9 @@ func TestUnraid(t *testing.T) {
 	}
 	if s.Summary != "Array started, parity check 40%, 1 of 2 containers running, 1 with a problem" {
 		t.Errorf("summary %q", s.Summary)
+	}
+	if len(s.UPS) != 1 || s.UPS[0].State != UPSOnline || s.UPS[0].Runtime != 2400 || s.UPS[0].Load != 18 || !has(s, "warn", "new battery") {
+		t.Errorf("ups %+v, issues %+v", s.UPS, s.Issues)
 	}
 	if len(s.Stores) != 3 || s.Stores[0].Used != 92*1024 {
 		t.Errorf("an empty slot was listed, or sizes are off: %+v", s.Stores)
@@ -190,5 +206,21 @@ func TestPin(t *testing.T) {
 	}
 	if get("") == nil {
 		t.Error("an unknown certificate got through without a pin")
+	}
+}
+
+func TestUPSState(t *testing.T) {
+	for words, want := range map[string]string{
+		"ONLINE": UPSOnline, "Online": UPSOnline, "TRIM ONLINE": UPSOnline, "OL CHRG": UPSOnline,
+		"ONBATT": UPSBattery, "OB DISCHRG": UPSBattery, "ONBATT LOWBATT": UPSLow, "OB LB": UPSLow,
+		"OFF": UPSOff, "": UPSUnknown, "COMMLOST": UPSUnknown, "ONBATT COMMLOST": UPSUnknown, "CAL ONBATT": UPSUnknown,
+		"ONLINE ONBATT": UPSUnknown, "SHUTTING DOWN": UPSUnknown, "OL LB": UPSOnline,
+	} {
+		if got := upsState(strings.Fields(words), 80); got != want {
+			t.Errorf("%q: got %s, want %s", words, got, want)
+		}
+	}
+	if upsState([]string{"OB"}, 9) != UPSLow || upsState([]string{"OB"}, -1) != UPSBattery || upsState([]string{"OL"}, 5) != UPSOnline {
+		t.Error("the charge was misread")
 	}
 }

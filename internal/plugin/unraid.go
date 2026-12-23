@@ -366,6 +366,23 @@ func unraidFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 			s.Guests = append(s.Guests, g)
 		}
 	}
+
+	var ups struct {
+		UPSDevices []struct {
+			ID, Name, Status string
+			Battery          struct{ ChargeLevel, EstimatedRuntime num }
+			Power            struct{ LoadPercentage num }
+		}
+	}
+	// Most servers have no UPS, and older versions can't say, so no answer isn't a problem.
+	if unraidQuery(ctx, c, `{upsDevices{id name status battery{chargeLevel estimatedRuntime} power{loadPercentage}}}`, &ups) == nil {
+		for _, u := range ups.UPSDevices {
+			words := strings.Fields(u.Status)
+			charge := float64(u.Battery.ChargeLevel)
+			s.addUPS(UPS{ID: "ups/" + u.ID, Name: u.Name, State: upsState(words, charge), Charge: charge,
+				Runtime: int64(u.Battery.EstimatedRuntime), Load: float64(u.Power.LoadPercentage), Detail: u.Status}, words)
+		}
+	}
 	if len(missing) > 0 {
 		s.Warn("Unraid didn't return %s: check the key's permissions", strings.Join(missing, ", "))
 	}
