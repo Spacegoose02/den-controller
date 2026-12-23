@@ -666,7 +666,13 @@ func (s *Server) setControl(_ http.ResponseWriter, r *http.Request) (any, error)
 	if errors.Is(err, vault.ErrLocked) || errors.Is(err, vault.ErrNoPassphrase) {
 		return nil, err // a question for the owner, not an attempt that failed
 	}
-	s.note(r, "", "Turn on controls", sys.Name, err, "start, stop and restart")
+	does := "start, stop and restart"
+	for _, k := range plugin.Kinds() {
+		if k.ID == sys.Kind && k.Control != nil && k.Control.Does != "" {
+			does = k.Control.Does
+		}
+	}
+	s.note(r, "", "Turn on controls", sys.Name, err, does)
 	return nil, err
 }
 

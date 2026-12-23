@@ -34,6 +34,10 @@ func (l *lab) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 		io.WriteString(w, `{"data":[{"node":"n1","status":"online"}]}`)
 	case p == "/nodes/n1/apt/update":
 		io.WriteString(w, `{"data":[{"Package":"bash","OldVersion":"1","Version":"2"}]}`)
+	case p == "/nodes/n1/journal":
+		io.WriteString(w, `{"data":["s=1;i=1;b=1","enter this setup code: ABCD-EFGH","the token look-secret is in use","done"]}`)
+	case p == "/nodes/n1/tasks":
+		io.WriteString(w, `{"data":[{"upid":"UPID:n1:1:2:3:qmstart:100:root@pam:","type":"qmstart","id":"100","user":"root@pam","starttime":1,"endtime":2,"status":"OK"}]}`)
 	case p == "/version":
 		io.WriteString(w, `{"data":{"version":"9.2.1"}}`)
 	case p == "/cluster/resources":
