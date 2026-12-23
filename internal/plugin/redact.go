@@ -269,10 +269,12 @@ func (p *LogPage) Clean(q LogQuery, known []string) {
 		if !l.leveled {
 			l.Level = levelOf(l.Text)
 		}
-		if !p.filtered {
-			if q.Level == LogError && l.Level != LogError || q.Level == LogWarn && l.Level == "" || !strings.Contains(strings.ToLower(l.Text), text) {
-				continue
-			}
+		if !strings.Contains(strings.ToLower(l.Text), text) {
+			continue
+		}
+		// A system that filters by level knows it better than its text shows.
+		if !p.filtered && (q.Level == LogError && l.Level != LogError || q.Level == LogWarn && l.Level == "") {
+			continue
 		}
 		if utf8.RuneCountInString(l.Text) > maxShow {
 			l.Text = string([]rune(l.Text)[:maxShow]) + "… (line cut)"

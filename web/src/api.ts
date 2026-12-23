@@ -101,6 +101,7 @@ export type Snapshot = {
 export type State = 'checking' | 'ok' | 'warn' | 'bad' | 'down' | 'auth' | 'cert'
 export type System = {
   id: string; kind: string; kindName: string; name: string; url: string; pinned: boolean; verified: boolean
+  logs: string[] | null // the kinds of guest with logs of their own, or null when it has none at all
   updates: number; control: boolean; jobs?: { guest: string; action: Action; error?: string }[]
   status: { state: State; message?: string; checkedAt?: number; goodAt?: number; data?: Snapshot }
 }

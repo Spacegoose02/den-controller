@@ -7,6 +7,13 @@ import (
 	"github.com/Spacegoose02/den-controller/internal/plugin"
 )
 
+func init() {
+	feature(func(s *Server, h route) {
+		h("GET /api/systems/{id}/logs", member, s.logSources)
+		h("GET /api/systems/{id}/log", member, s.readLog)
+	})
+}
+
 func (s *Server) logSources(_ http.ResponseWriter, r *http.Request) (any, error) {
 	return s.Systems.LogSources(r.Context(), r.PathValue("id"), r.URL.Query().Get("guest"))
 }
