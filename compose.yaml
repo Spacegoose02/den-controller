@@ -5,8 +5,8 @@ services:
     container_name: den-controller
     restart: unless-stopped
     ports:
-      # Behind a reverse proxy on the same machine, use "127.0.0.1:8420:8420".
-      - "8420:8420"
+      # Behind a reverse proxy on the same machine, use "127.0.0.1:8430:8420".
+      - "8430:8420"
     environment:
       # The address you open in the browser. Passkeys need https and a real name.
       DEN_URL: ${DEN_URL:-}

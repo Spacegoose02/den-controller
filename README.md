@@ -13,7 +13,7 @@ them yet, and it refuses credentials that could.
 
 ## Install
 
-The controller is one container. It listens on port 8420 and serves https with its own certificate until you give it a
+The controller is one container. It is published on port 8430, because Ringtail uses 8420, and serves https with its own certificate until you give it a
 better one. At first start its log shows a **setup code**, which the setup page asks for.
 
 Don't forward its port on your router. To reach it from outside, use a VPN such as WireGuard or Tailscale.
@@ -21,11 +21,11 @@ Don't forward its port on your router. To reach it from outside, use a VPN such 
 ### On Procyon
 
 1. Add an app, choose **Multi-container (compose)**, and paste [`compose.yaml`](compose.yaml).
-2. Open `https://<server>:8420`, accept the certificate warning, and enter the setup code from the app's log.
+2. Open `https://<server>:8430`, accept the certificate warning, and enter the setup code from the app's log.
 
 To use passkeys, give it a name with Procyon's own reverse proxy:
 
-1. In the compose file, publish the port as `"127.0.0.1:8420:8420"`, so the proxy is the only way in, and set
+1. In the compose file, publish the port as `"127.0.0.1:8430:8420"`, so the proxy is the only way in, and set
 
    ```yaml
    DEN_URL: https://den.home.arpa        # the name you'll use
@@ -33,7 +33,7 @@ To use passkeys, give it a name with Procyon's own reverse proxy:
    DEN_TRUSTED_PROXIES: 172.16.0.0/12    # Docker's own networks, where the proxy's requests come from
    ```
 
-2. On Procyon's **Proxy** page, turn on HTTPS and add that hostname for port 8420.
+2. On Procyon's **Proxy** page, turn on HTTPS and add that hostname for port 8430.
 3. Point the name at the server in your router, Pi-hole or AdGuard Home.
 
 With a domain you own, use a name under it and Procyon gets a Let's Encrypt certificate. With a home-only name such as
@@ -48,7 +48,7 @@ In Unraid's terminal:
 
 ```sh
 docker run -d --name den-controller --restart unless-stopped \
-  -p 8420:8420 --user 99:100 --read-only --cap-drop ALL --security-opt no-new-privileges \
+  -p 8430:8420 --user 99:100 --read-only --cap-drop ALL --security-opt no-new-privileges \
   -v /mnt/user/appdata/den-controller/data:/data \
   -v /mnt/user/appdata/den-controller/keys:/keys \
   ghcr.io/spacegoose02/den-controller:latest
