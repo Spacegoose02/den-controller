@@ -23,9 +23,12 @@ func Commands() string {
 	var b strings.Builder
 	packed := archive()
 	text := base64.StdEncoding.EncodeToString(packed)
-	b.WriteString("openssl base64 -d > /root/den-undo.tgz << END\n")
+	// Few long lines, because csh can lose what waits in the terminal after each
+	// one: of pastes with 64 characters a line, one in ten didn't arrive whole.
+	// None of a thousand with 900 did that ("lab.py paste").
+	b.WriteString("fold -w 64 << END | openssl base64 -d > /root/den-undo.tgz\n")
 	for len(text) > 0 {
-		n := min(64, len(text))
+		n := min(900, len(text))
 		b.WriteString(text[:n] + "\n")
 		text = text[n:]
 	}
