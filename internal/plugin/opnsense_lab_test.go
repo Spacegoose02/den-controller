@@ -211,7 +211,7 @@ func TestOPNsenseLab(t *testing.T) {
 		must("keeping", opnKeep(ctx, r, h.ID))
 		ended("kept")
 	}
-	if s, _ := read(); s.Rules != nil || s.Forwards != nil || len(s.Notes) != 2 {
+	if s, _ := read(); s.Rules != nil || s.Forwards != nil || s.Networks != nil || len(s.Notes) != 3 {
 		t.Errorf("a key without the right shows rules: %+v %v", s.Rules, s.Notes)
 	}
 	t.Logf("%+v", rule())

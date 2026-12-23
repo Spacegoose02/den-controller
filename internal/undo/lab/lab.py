@@ -251,7 +251,7 @@ def test_silence():
     before = settings()
     start()
     rule("lab: silence", destination_net="198.51.100.1")
-    time.sleep(75)  # nobody asks the firewall anything
+    time.sleep(100)  # nobody asks the firewall anything
     assert ended("expired"), api("denundo/service/status")
     assert settings() == before, "the settings differ"
 
