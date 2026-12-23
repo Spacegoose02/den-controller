@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -105,6 +106,29 @@ func (a *Assistant) builtin() []Tool {
 					return nil, err
 				}
 				return a.updates()
+			},
+		},
+		{
+			Name: "read_log", Title: "Read a log",
+			Description: "The newest lines of a log, with secrets hidden, to find out why something fails. Without an item it reads a log of the system itself. It also lists the other logs that can be chosen.",
+			Properties: obj{
+				"system": name,
+				"item":   text("The item's id from system_details, or leave it out for the system's own logs"),
+				"log":    text("The id of one of the logs listed by an earlier call, or leave it out for the main one"),
+				"level":  obj{"type": "string", "enum": []string{"warnings", "errors"}, "description": "Leave it out for every line. Not every log tells the level"},
+				"text":   text("Only lines with this text, or leave it out"),
+			},
+			Required: []string{"system"},
+			Run: func(ctx context.Context, _ Caller, in json.RawMessage) (any, error) {
+				var x struct{ System, Item, Log, Level, Text string }
+				if err := strict(in, &x); err != nil {
+					return nil, err
+				}
+				s, err := a.find(x.System)
+				if err != nil {
+					return nil, err
+				}
+				return a.log(ctx, s, x.Item, x.Log, x.Level, x.Text)
 			},
 		},
 		{
@@ -444,4 +468,58 @@ func (a *Assistant) activity() (any, error) {
 		out = append(out, o)
 	}
 	return obj{"now": at(time.Now().Unix()), "entries": out}, nil
+}
+
+const (
+	logLines = 120
+	logChars = 12_000 // a small model has little room
+)
+
+func (a *Assistant) log(ctx context.Context, s systems.System, item, log, level, only string) (any, error) {
+	q := plugin.LogQuery{Lines: logLines, Text: only}
+	switch level {
+	case "":
+	case "warnings":
+		q.Level = plugin.LogWarn
+	case "errors":
+		q.Level = plugin.LogError
+	default:
+		return nil, errors.New("the level has to be warnings or errors")
+	}
+	if len(only) > 200 {
+		return nil, errors.New("the search text is too long")
+	}
+	list, err := a.Systems.LogSources(ctx, s.ID, item)
+	if err != nil {
+		return nil, err
+	}
+	o := obj{"now": at(time.Now().Unix()), "logs": list.Items, "notes": list.Notes}
+	if len(list.Items) == 0 {
+		return o, nil
+	}
+	q.Source = list.Items[0].ID
+	if log != "" {
+		// Only a log that the system itself listed.
+		if !slices.ContainsFunc(list.Items, func(x plugin.LogSource) bool { return x.ID == log }) {
+			return nil, errors.New("there is no such log here: call read_log without it to get the list")
+		}
+		q.Source = log
+	}
+	p, err := a.Systems.ReadLog(ctx, s.ID, q)
+	if err != nil {
+		return nil, err
+	}
+	// The newest lines matter most, so the oldest are left out first.
+	var lines []string
+	room := logChars
+	for _, l := range slices.Backward(p.Lines) {
+		t := strings.TrimSpace(l.At + " " + line(l.Text, 500))
+		if room -= len(t); room < 0 {
+			break
+		}
+		lines = append(lines, t)
+	}
+	slices.Reverse(lines)
+	o["read"], o["lines"], o["notes"] = q.Source, append([]string{}, lines...), append(list.Notes, p.Notes...)
+	return o, nil
 }

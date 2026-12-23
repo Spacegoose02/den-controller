@@ -165,8 +165,12 @@ func TestChat(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	b.script = []string{uses("system_details", `{"system":"Lab"}`), uses("recent_activity", ""), says("Seen.")}
+	b.script = append([]string{uses("read_log", `{"system":"Lab"}`), uses("read_log", `{"system":"Lab","log":"../etc/passwd"}`), uses("read_log", `{"system":"Lab","item":"n1/qemu/999"}`)}, b.script...)
 	r.want(200, "POST", "/api/assistant/chat", say("What failed?"))
 	r.settle()
+	if heard := strings.Join(b.heard, ""); strings.Contains(heard, "ABCD") || strings.Contains(heard, "look-secret") || !strings.Contains(heard, "there is no such log here") || !strings.Contains(heard, "it has no log") || !strings.Contains(heard, "done") {
+		t.Error("the log tool passed on a secret, or read what it shouldn't")
+	}
 	if heard := strings.Join(b.heard, ""); strings.Contains(heard, "127.0.0.1") || strings.Count(b.heard[len(b.heard)-1], "no route from [address]") != 2 {
 		t.Error("the model was told an address, or not what failed")
 	}

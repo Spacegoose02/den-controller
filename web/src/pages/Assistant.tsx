@@ -174,8 +174,8 @@ function Model({ ai, reload }: { ai: AISettings; reload: () => Promise<void> }) 
           ))}
         </div></fieldset>
         {provider === 'compatible'
-          ? <Note>Works with Ollama, LM Studio, llama.cpp and any service with an OpenAI-compatible API. The chat, with the names and state of your systems, goes to this address. The model has to support tools, and needs a context size of at least 16,000 tokens.</Note>
-          : <Note tone="warn">The chat, with the names and state of your systems, leaves your network and goes to Anthropic. It is billed to your own Anthropic account. Your systems' addresses and stored credentials are left out.</Note>}
+          ? <Note>Works with Ollama, LM Studio, llama.cpp and any service with an OpenAI-compatible API. The chat, with the names and state of your systems and the logs it reads, goes to this address. The model has to support tools, and needs a context size of at least 16,000 tokens.</Note>
+          : <Note tone="warn">The chat, with the names and state of your systems and the logs it reads, leaves your network and goes to Anthropic. It is billed to your own Anthropic account. Your systems' addresses and stored credentials are left out, and logs have what looks secret hidden, but they can name devices and people.</Note>}
         {provider === 'compatible' && <Field label="Address" value={url} onChange={e => { setUrl(e.target.value); restart() }} placeholder="http://192.168.1.10:11434" autoCapitalize="none" spellCheck={false} required />}
         {plain && <label className="check"><input type="checkbox" checked={allowHttp} onChange={e => setAllowHttp(e.target.checked)} required />Allow this without encryption. Others on your network could read the chat.</label>}
         <Field label="API key" type="password" autoComplete="off" data-1p-ignore help={keeps ? 'Leave empty to keep the stored one' : provider === 'compatible' ? 'Leave empty if the server has none' : 'Make one in the Claude Console, under API keys. Setting a spend limit there is a good idea.'}
@@ -221,7 +221,7 @@ function Apps({ ai, reload }: { ai: AISettings; reload: () => Promise<void> }) {
         {error && <Note tone="bad">{error}</Note>}
         <Button type="submit" disabled={busy}>Make a token</Button>
       </form>
-      <p className="m">If the app uses a cloud AI, the names and state of your systems go there.</p>
+      <p className="m">If the app uses a cloud AI, the names and state of your systems and the logs it reads go there.</p>
       {made && (
         <Dialog title={`Connect ${made.name}`} onClose={() => setMade(undefined)}>
           <p>This token is shown only once. Whoever has it can see your systems through this controller.</p>

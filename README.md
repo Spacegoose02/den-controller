@@ -120,7 +120,7 @@ nothing could start it again from here.
 
 ## Assistant
 
-The Assistant page has a chat that can look at your systems, updates, storage and activity log, answer questions and make
+The Assistant page has a chat that can look at your systems, updates, storage, logs and activity, answer questions and make
 recommendations. It is off until you choose a model there:
 
 - **My own model server:** Ollama, LM Studio, llama.cpp or any service with an OpenAI-compatible API, at an address such
@@ -130,9 +130,10 @@ recommendations. It is off until you choose a model there:
   models, such as Claude Opus 5.6, need an account that allows Anthropic to keep requests for 30 days.
 
 An AI never changes anything by itself. It can suggest to start, stop or restart something, and you approve or dismiss
-that in the app, with the vault passphrase as usual. This matters because text on your systems, such as a container's name,
-can be written to mislead an AI. What an AI can see are the names, state and problems of your systems. The addresses you
-connected them with and all stored credentials are left out. Chats are kept in memory only, until you sign out.
+that in the app, with the vault passphrase as usual. This matters because text on your systems, such as a container's name
+or a line in a log, can be written to mislead an AI. An AI sees the names, state and problems of your systems, and the logs
+it reads, with what looks secret hidden. Logs can still name devices and people. The addresses you connected the systems
+with and all stored credentials are left out. Chats are kept in memory only, until you sign out.
 
 ### Other AI apps (MCP)
 
