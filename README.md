@@ -8,6 +8,8 @@ can also start, stop and restart what runs there.
 - Status, load, containers, virtual machines, disks and problems for every server on one page
 - Every available update in one place: servers, packages, containers, apps and plugins
 - Start, stop and restart containers, apps and virtual machines, with a question before anything goes down
+- An assistant that looks at your systems and suggests what to do, with a model at home or Claude, and an MCP server for
+  other AI apps
 - Sign-in with a passkey, or with a password plus an authenticator app
 - Credentials stored encrypted, and an activity log that shows tampering
 - 58 themes: nuclear, retro, cyberpunk, modern and more
@@ -101,6 +103,37 @@ Virtual machines are asked to shut down cleanly and are never forced off. Every 
 activity log. The controller has no buttons for its own container, as long as that is called `den-controller`, because
 nothing could start it again from here.
 
+## Assistant
+
+The Assistant page has a chat that can look at your systems, updates, storage and activity log, answer questions and make
+recommendations. It is off until you choose a model there:
+
+- **My own model server:** Ollama, LM Studio, llama.cpp or any service with an OpenAI-compatible API, at an address such
+  as `http://192.168.1.10:11434`. The model has to support tools. Give it a context size of at least 16,000 tokens: Ollama's
+  default can be smaller, and then the model forgets its instructions.
+- **Claude:** with an API key from the [Claude Console](https://platform.claude.com), billed to your own account. Some
+  models, such as Claude Opus 5.6, need an account that allows Anthropic to keep requests for 30 days.
+
+An AI never changes anything by itself. It can suggest to start, stop or restart something, and you approve or dismiss
+that in the app, with the vault passphrase as usual. This matters because text on your systems, such as a container's name,
+can be written to mislead an AI. What an AI can see are the names, state and problems of your systems. The addresses you
+connected them with and all stored credentials are left out. Chats are kept in memory only, until you sign out.
+
+### Other AI apps (MCP)
+
+Under **Set up** on the same page, make a token for each AI app that speaks the
+[Model Context Protocol](https://modelcontextprotocol.io) over HTTP. The address is the controller's own, with `/mcp` after
+it. For Claude Code:
+
+```sh
+claude mcp add --transport http den-controller https://den.home.arpa/mcp --header "Authorization: Bearer <token>"
+```
+
+An app can only look, or also suggest actions, which then wait on the Assistant page. The app has to trust the
+controller's certificate. With the controller's self-made one, copy `self-signed.crt` from the keys folder and set
+`NODE_EXTRA_CA_CERTS` to it for apps built on Node, such as Claude Code. Apps that run in somebody's cloud can't reach a
+controller at home.
+
 ## Settings
 
 | Variable | Default | What it does |
@@ -129,5 +162,6 @@ DEN_DATA=./data DEN_KEYS=./keys DEN_HTTP=1 DEN_URL=http://localhost:8420 go run 
 - `internal/systems`: polling and stored systems
 - `internal/auth`, `internal/vault`, `internal/audit`: sign-in, encrypted credentials, activity log
 - `internal/sshx`: the SSH client. It connects only to a server whose host key the caller already trusts
+- `internal/assistant`: the chat, its tools, suggestions and the MCP server
 - `internal/api`: every route, with the level of sign-in it needs
 - `web/src`: the web app. All colors, fonts and shapes come from `web/src/themes`

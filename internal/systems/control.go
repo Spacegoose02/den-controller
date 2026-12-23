@@ -82,8 +82,9 @@ func (m *Manager) DropControl(id string) error {
 	return nil
 }
 
-// Act starts an action on a guest in the background. done gets the result.
-func (m *Manager) Act(id, guest, action string, done func(error)) (System, plugin.Guest, error) {
+// Can reports whether an action makes sense for a guest right now: controls are
+// on, and the latest snapshot lists it. It doesn't need the vault.
+func (m *Manager) Can(id, guest, action string) (System, plugin.Guest, error) {
 	var g plugin.Guest
 	s, err := m.Get(id)
 	if err != nil {
@@ -102,6 +103,15 @@ func (m *Manager) Act(id, guest, action string, done func(error)) (System, plugi
 	}
 	if g = s.Status.Data.Guests[at]; !slices.Contains(g.Actions, action) {
 		return s, g, InputError{fmt.Errorf("%s can't do that right now", g.Name)}
+	}
+	return s, g, nil
+}
+
+// Act starts an action on a guest in the background. done gets the result.
+func (m *Manager) Act(id, guest, action string, done func(error)) (System, plugin.Guest, error) {
+	s, g, err := m.Can(id, guest, action)
+	if err != nil {
+		return s, g, err
 	}
 	// Read the credential now, because the vault may lock while the action runs.
 	_, k, c, err := m.Open(id, vault.Locked)

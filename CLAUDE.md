@@ -13,6 +13,9 @@
   to date". Update IDs match guest IDs, so that installing can be added as a control later.
 - Vault groups: "always" holds read-only credentials and opens with the key file. "locked" needs the passphrase and is
   for anything that can change a system. Never put a powerful credential in "always".
+- The assistant (`internal/assistant`) never changes a system. Its tools read what the controller knows and leave out
+  addresses and credentials, or suggest an action that the owner approves. Text from systems can mislead an AI, so don't add a
+  tool that acts, and don't render its answers as HTML or links.
 - Every route in `internal/api` names the sign-in level it needs. Sensitive ones use `confirmed`. Record changes in the
   audit log.
 - Themes come from the theme pack in `web/src/themes`: use its variables, never fixed colors. Don't edit
@@ -34,6 +37,7 @@ Several people add features at once, so each one goes in its own files. `init` f
 - **A page:** `web/src/pages/Name.tsx` exporting `page`. **A card on a system's page:** `web/src/system/Name.tsx`
   exporting `section`. **A card in Settings:** `web/src/settings/Name.tsx` exporting `setting`. Types and order numbers
   are in `web/src/extend.ts`. Phones show the first four pages, and the rest under More.
+- **A tool for the AI chat and MCP:** `s.AI.Add(assistant.Tool{…})` inside a `feature`. The rules are on `assistant.Tool`.
 - **Styles:** a CSS file next to the component, imported by it, with class names that start with the feature's name.
 - A power that the system's control credential doesn't need gets a credential of its own in the "locked" group, so that
   no single credential can do everything.
