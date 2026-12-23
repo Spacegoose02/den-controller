@@ -214,7 +214,7 @@ func procyonReadOnly(ctx context.Context, c *Client) error {
 	}
 	for _, t := range r.Tools {
 		if t.Annotations.ReadOnlyHint == nil || !*t.Annotations.ReadOnlyHint {
-			return fmt.Errorf("%w: it is a full-access token. Make a read-only one", ErrTooPowerful)
+			return fmt.Errorf("%w: it is not a read-only token. Make one with the access \"Read-only\"", ErrTooPowerful)
 		}
 	}
 	return nil

@@ -35,11 +35,11 @@ export function Systems({ path }: { path: string[] }) {
 
   const problem = error && <Note tone="bad">{error}{list && ' What you see below may be out of date.'}</Note>
   if (!list) return problem || <p className="onbg">Loading…</p>
-  const [, view, id] = path
+  const [, view, id, part] = path
   if (view === 'add') return <SystemForm done={load} />
   const one = list.find(s => s.id === id)
   if (view === 'edit' && one) return <SystemForm key={one.id} old={one} done={load} />
-  if (view === 'system' && one) return <>{problem}<Detail s={one} reload={load} /></>
+  if (view === 'system' && one) return <>{problem}<Detail s={one} reload={load} controls={part === 'controls'} /></>
 
   const trouble = list.filter(s => !['ok', 'checking'].includes(s.status.state))
   return (
@@ -119,7 +119,7 @@ const upsTag = (u: UPS) =>
         : u.state === 'off' ? <Tag tone="warn">Switched off</Tag>
           : <Tag tone="warn">Unknown</Tag>
 
-function Detail({ s, reload }: { s: System; reload: () => Promise<void> }) {
+function Detail({ s, reload, controls }: { s: System; reload: () => Promise<void>; controls: boolean }) {
   const [gone, setGone] = useState(false)
   const { busy, error, run } = useAction()
   const d = s.status.data
@@ -136,6 +136,7 @@ function Detail({ s, reload }: { s: System; reload: () => Promise<void> }) {
         <div className="row">
           <LogLink s={s} />
           <Button icon="sync" disabled={busy} onClick={() => run(async () => { await api('POST', `/systems/${s.id}/refresh`); await new Promise(r => setTimeout(r, 2000)); await reload() })}>Check now</Button>
+          {!s.control && !!d?.guests?.length && <a className="btn" href={`#//system/${s.id}/controls`}>Turn on controls</a>}
           <a className="btn" href={'#//edit/' + s.id}>Change</a>
           <Button look="danger" onClick={() => setGone(true)}>Remove</Button>
         </div>
@@ -187,7 +188,7 @@ function Detail({ s, reload }: { s: System; reload: () => Promise<void> }) {
           )
         })}
         {between(1, 50)}
-        <Controls s={s} reload={reload} />
+        <Controls s={s} reload={reload} start={controls} />
         {between(50, 100)}
         {!!d.stores?.length && (
           <Card title="Storage" className="flush">
@@ -275,6 +276,9 @@ function SystemForm({ old, done }: { old?: System; done: () => Promise<void> }) 
             {old?.control && url !== old.url && <Note>A new address turns off controls until you enter that credential again.</Note>}
             <CredentialFields key={kind} fields={k.fields} values={secrets} change={setSecrets} keep={!!old} />
             {error && <Note tone="bad">{error}</Note>}
+            {k.control && k.fields.length > 0 && (old
+              ? <Note>Only the read-only credential goes here. The one that can start, stop or change things goes under <a href={`#//system/${old.id}/controls`}>Controls</a>.</Note>
+              : <p className="m">Start with a read-only credential. Once it is connected, you can turn on controls with a second one.</p>)}
             <div className="row"><Button type="submit" look="main" disabled={busy}>{busy ? 'Connecting…' : old ? 'Save' : 'Connect'}</Button><a className="btn" href={old ? '#//system/' + old.id : '#/'}>Cancel</a></div>
           </form>
         </Card>

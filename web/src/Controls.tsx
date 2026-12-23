@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type Action, type CredentialField, type Guest, type Kind, type System } from './api'
 import { Script } from './Script'
 import { Button, Card, Dialog, Field, Note, Tag, useAction, type IconName } from './ui'
@@ -74,18 +74,25 @@ export const CredentialFields = ({ fields, values, change, keep }: { fields: Cre
       value={values[f.name] ?? ''} onChange={e => change({ ...values, [f.name]: e.target.value })} required={!keep} />
   ))
 
-/** Turns controls on or off for one system. */
-export function Controls({ s, reload }: { s: System; reload: () => Promise<void> }) {
+/** Turns controls on or off for one system. With start set, the form is open and in view. */
+export function Controls({ s, reload, start }: { s: System; reload: () => Promise<void>; start?: boolean }) {
   const [kind, setKind] = useState<Kind>()
   const [open, setOpen] = useState(false)
   const [secrets, setSecrets] = useState<Record<string, string>>({})
   const { busy, error, run, form, clear } = useAction()
   useEffect(() => { void run(async () => setKind((await api<Kind[]>('GET', '/kinds')).find(k => k.id === s.kind))) }, [s.kind]) // eslint-disable-line
   const c = kind?.control
+  const ref = useRef<HTMLFormElement>(null)
+  useEffect(() => { if (start) setOpen(true) }, [start])
+  useEffect(() => {
+    if (!start || !open || !c) return
+    ref.current?.scrollIntoView({ block: 'center' })
+    ref.current?.querySelector('input')?.focus({ preventScroll: true })
+  }, [start, open, c])
   if (!c) return error ? <Note tone="bad">{error}</Note> : null
   const secret = c.fields.some(f => f.secret)
   if (!c.does && !s.status.data?.guests?.length) return null
-  const close = () => { setOpen(false); setSecrets({}); clear() }
+  const close = () => { setOpen(false); setSecrets({}); clear(); if (start) location.hash = '#//system/' + s.id }
   const save = async () => { await api('PUT', `/systems/${s.id}/control`, { secrets }); await reload(); close() }
   return (
     <Card title="Controls" side={s.control ? <Tag tone="ok">On</Tag> : 'Off'}>
@@ -101,7 +108,7 @@ export function Controls({ s, reload }: { s: System; reload: () => Promise<void>
         </div>
       </>}
       {open && (
-        <form onSubmit={form(save)}>
+        <form ref={ref} onSubmit={form(save)}>
           <ol>{c.setup.map(x => <li key={x}>{x}</li>)}</ol>
           {c.script && <Script text={c.script} />}
           <CredentialFields fields={c.fields} values={secrets} change={setSecrets} />
