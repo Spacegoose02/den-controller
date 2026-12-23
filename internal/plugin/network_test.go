@@ -71,6 +71,7 @@ func TestOPNsense(t *testing.T) {
 		"diagnostics/system/system_information": opnSystem,
 		"diagnostics/system/system_time":        `{"uptime":"2 days, 03:04:05","loadavg":"0.31, 0.25, 0.20"}`,
 		"diagnostics/system/system_resources":   `{"memory":{"total":"4000","used":1000}}`,
+		"diagnostics/system/system_temperature": `[{"type":"zone","temperature":"99"},{"type":"cpu","temperature":"51.0"},{"type":"cpu","temperature":"88.0"}]`,
 		"diagnostics/system/system_disk":        `{"devices":[{"type":"zfs","blocks":"100G","used":"95G","mountpoint":"/"},{"type":"zfs","blocks":"5G","used":"5G","mountpoint":"/tmp"}]}`,
 		"diagnostics/traffic/interface": `{"interfaces":{"lan":{"device":"igb1","name":"LAN","link state":"2","bytes received":"1000","bytes transmitted":"2000"},
 			"opt1":{"device":"igb2","name":"Guests","link state":"1","bytes received":"0","bytes transmitted":"0"}},"time":1.5}`,
@@ -81,10 +82,10 @@ func TestOPNsense(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := s.Nodes[0]; n.Name != "fw.example.com" || n.Memory != 25 || n.CPU != -1 || n.Uptime != 2*86400+3*3600+4*60+5 || s.Version != "26.7.1" {
+	if n := s.Nodes[0]; n.Name != "fw.example.com" || n.Memory != 25 || n.Temp != 88 || n.CPU != -1 || n.Uptime != 2*86400+3*3600+4*60+5 || s.Version != "26.7.1" {
 		t.Errorf("node %+v version %q", n, s.Version)
 	}
-	if s.Summary != "Gateway status not shared, 1 of 2 interfaces up, load 0.31" {
+	if s.Summary != "1 of 2 interfaces up, load 0.31" {
 		t.Errorf("summary %q", s.Summary)
 	}
 	if len(s.Stores) != 1 || s.Stores[0].Total != 100<<30 || !has(s, "bad", "system disk is 95% full") {
@@ -93,7 +94,7 @@ func TestOPNsense(t *testing.T) {
 	if l := link(s, "LAN"); l.State != "up" || l.In != 1000 || l.Out != 2000 {
 		t.Errorf("LAN %+v", l)
 	}
-	if !has(s, "warn", "Guests has no link") || !has(s, "bad", "Crash Reporter: A problem was detected.") || len(s.Issues) != 3 {
+	if !has(s, "warn", "Guests has no link") || !has(s, "bad", "Crash Reporter: A problem was detected.") || !has(s, "warn", "processor is at 88") || len(s.Issues) != 4 || len(s.Notes) != 1 {
 		t.Errorf("issues %+v", s.Issues)
 	}
 

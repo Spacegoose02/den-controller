@@ -264,6 +264,7 @@ func wrtFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 		s.Stores = append(s.Stores, st)
 	}
 	s.Nodes = []Node{n}
+	s.Notes = append(s.Notes, "OpenWrt doesn't report temperatures.")
 
 	devices := map[string]wrtDevice{}
 	if err := wrtGet(ctx, c, "network.device", "status", struct{}{}, &devices); err != nil {
@@ -291,6 +292,9 @@ func wrtFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 	sortLinks(s.Links)
 	if len(info.Load) > 0 {
 		summary = append(summary, fmt.Sprintf("load %.2f", info.Load[0]/65536))
+	}
+	if err := ctx.Err(); err != nil { // out of time, which says nothing about what the login may read
+		return nil, Explain(err)
 	}
 	if len(missing) > 0 {
 		s.Warn("The device didn't share %s", strings.Join(missing, ", "))
@@ -364,7 +368,7 @@ func (s *Snapshot) wrtNetwork(i wrtNetwork, dev wrtDevice) {
 			l.State = "down"
 		case wan:
 			l.State = "bad"
-			s.Bad("Internet connection %s is down%s", i.Interface, why)
+			s.Report(AboutState, "bad", "Internet connection %s is down%s", i.Interface, why)
 		default:
 			l.State = "warn"
 			s.Warn("Network %s is down%s", i.Interface, why)

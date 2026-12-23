@@ -188,6 +188,23 @@ func opnFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 	} else {
 		n.Memory = ratio(float64(res.Memory.Used), float64(res.Memory.Total))
 	}
+	// Only the processor's own sensors: the others have limits we don't know.
+	var heat []struct {
+		Type        string
+		Temperature num
+	}
+	if err := opnGet(ctx, c, "diagnostics/system/system_temperature", &heat); err != nil {
+		missing = append(missing, "its temperatures")
+	}
+	for _, x := range heat {
+		if x.Type == "cpu" || x.Type == "amd" {
+			n.Temp = max(n.Temp, int(x.Temperature))
+		}
+	}
+	s.Hot("The processor", n.Temp, cpuWarm, cpuHot)
+	if n.Temp == 0 {
+		s.Notes = append(s.Notes, "OPNsense doesn't report the processor's temperature. Its sensor may need to be chosen under System → Settings → Miscellaneous.")
+	}
 	s.Nodes = []Node{n}
 
 	var disk struct {
@@ -217,7 +234,7 @@ func opnFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 	}
 	switch err := opnGet(ctx, c, "routes/gateway/status", &gw); {
 	case errors.Is(err, ErrAuth):
-		summary = append(summary, "gateway status not shared")
+		s.Notes = append(s.Notes, "This key can't see whether the gateways are online. The setup steps say how to allow it.")
 	case err != nil:
 		missing = append(missing, "its gateways")
 	default:
@@ -238,7 +255,7 @@ func opnFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 				l.State = "off"
 			case strings.Contains(g.Status, "down"):
 				l.State = "bad"
-				s.Bad("Gateway %s is offline", g.Name)
+				s.Report(AboutState, "bad", "Gateway %s is offline", g.Name)
 			case strings.Contains(g.Status, "loss"), strings.Contains(g.Status, "delay"):
 				up++
 				l.State = "warn"
@@ -317,6 +334,9 @@ func opnFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 				s.Warn("%s", t)
 			}
 		}
+	}
+	if err := ctx.Err(); err != nil { // out of time, which says nothing about what the login may read
+		return nil, Explain(err)
 	}
 	if len(missing) > 0 {
 		s.Warn("OPNsense didn't share %s", strings.Join(missing, ", "))

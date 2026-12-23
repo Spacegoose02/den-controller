@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/Spacegoose02/den-controller/internal/api"
+	"github.com/Spacegoose02/den-controller/internal/assistant"
 	"github.com/Spacegoose02/den-controller/internal/audit"
 	"github.com/Spacegoose02/den-controller/internal/auth"
 	"github.com/Spacegoose02/den-controller/internal/db"
@@ -152,7 +153,11 @@ func run() error {
 	}
 	// Actions still running at shutdown record their result before the database closes.
 	defer func() { stop(); sys.Wait() }()
-	app := &api.Server{Ctx: ctx, DB: d, Auth: a, Vault: v, Audit: al, Systems: sys, Web: web.Files(), Version: version, Origin: origin, Proxies: proxies}
+	ai, err := assistant.New(ctx, d, v, sys, al)
+	if err != nil {
+		return err
+	}
+	app := &api.Server{Ctx: ctx, DB: d, Auth: a, Vault: v, Audit: al, Systems: sys, AI: ai, Web: web.Files(), Version: version, Origin: origin, Proxies: proxies}
 	srv := &http.Server{Addr: listen, Handler: app.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
 		WriteTimeout: 90 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}
 

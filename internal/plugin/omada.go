@@ -251,7 +251,7 @@ func omadaFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Snapshot{Version: info.Version}
+	s := &Snapshot{Version: info.Version, Notes: []string{"Omada doesn't report temperatures."}}
 	var missing []string
 	online, all, clients, wifi := 0, 0, 0, 0
 	counted := true
@@ -293,17 +293,17 @@ func omadaFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 			switch state {
 			case 0:
 				l.State = "bad"
-				s.Bad("%s is disconnected", name)
+				s.Report(AboutState, "bad", "%s is disconnected", name)
 			case 1:
 				l.State = "up"
 			case 2:
 				detail = append(detail, "waiting to be adopted")
 			case 3:
 				detail = append(detail, "not answering")
-				s.Warn("%s has stopped answering the controller", name)
+				s.Report(AboutState, "warn", "%s has stopped answering the controller", name)
 			case 4:
 				detail = append(detail, "isolated")
-				s.Warn("%s is isolated: it runs, but lost its connection to the network", name)
+				s.Report(AboutState, "warn", "%s is isolated: it runs, but lost its connection to the network", name)
 			default:
 				detail = append(detail, "unknown state")
 			}
@@ -339,6 +339,9 @@ func omadaFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 		}
 	}
 	sortLinks(s.Links)
+	if err := ctx.Err(); err != nil { // out of time, which says nothing about what the login may read
+		return nil, Explain(err)
+	}
 	if len(missing) > 0 {
 		s.Warn("The Omada controller didn't share %s", few(missing))
 	}
@@ -406,7 +409,7 @@ func (s *Snapshot) omadaWAN(ctx context.Context, c *Client, base, gateway, mac s
 		s.Links = append(s.Links, l)
 	}
 	if wans > 0 && up == 0 {
-		s.Bad("%s has no working internet connection", gateway)
+		s.Report(AboutState, "bad", "%s has no working internet connection", gateway)
 	}
 	return nil
 }

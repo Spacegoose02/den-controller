@@ -20,8 +20,10 @@ import (
 
 	"rsc.io/qr"
 
+	"github.com/Spacegoose02/den-controller/internal/assistant"
 	"github.com/Spacegoose02/den-controller/internal/audit"
 	"github.com/Spacegoose02/den-controller/internal/auth"
+	"github.com/Spacegoose02/den-controller/internal/health"
 	"github.com/Spacegoose02/den-controller/internal/plugin"
 	"github.com/Spacegoose02/den-controller/internal/systems"
 	"github.com/Spacegoose02/den-controller/internal/vault"
@@ -35,6 +37,8 @@ type Server struct {
 	Vault   *vault.Vault
 	Audit   *audit.Log
 	Systems *systems.Manager
+	Health  *health.Monitor // set by Handler; other features can send alerts with it
+	AI      *assistant.Assistant
 	Web     fs.FS
 	Version string
 	// Origin is the address set with DEN_URL, or "".
@@ -146,6 +150,8 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/vault/passphrase", confirmed, s.vaultPassphrase)
 	h("POST /api/vault/unlock", member, s.vaultUnlock)
 	h("POST /api/vault/lock", member, s.vaultLock)
+
+	mux.Handle("/mcp", s.AI.MCP(s.Version)) // for outside AI apps, each with its own token
 
 	h("GET /api/audit", member, s.auditList)
 	h("GET /api/audit/verify", member, func(http.ResponseWriter, *http.Request) (any, error) {
@@ -460,6 +466,7 @@ func (s *Server) passkeyLogin(w http.ResponseWriter, r *http.Request) (any, erro
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) (any, error) {
 	err := s.Auth.EndSession(session(r).ID)
 	s.Vault.Lock()
+	s.AI.Forget(session(r).ID)
 	s.setCookie(w, r, "", -1)
 	s.note(r, "", "Sign out", "", err, "")
 	return nil, err
@@ -691,22 +698,7 @@ func (s *Server) act(_ http.ResponseWriter, r *http.Request) (any, error) {
 	if err := read(r, &in); err != nil {
 		return nil, err
 	}
-	word := map[string]string{plugin.Start: "Start", plugin.Stop: "Stop", plugin.Restart: "Restart", plugin.Install: "Update", plugin.Cancel: "Cancel", plugin.Identify: "Identify"}[in.Action]
-	if word == "" {
-		return nil, fail(422, "input", "unknown action")
-	}
-	var target string
-	named := make(chan struct{})
-	sys, g, err := s.Systems.Act(r.PathValue("id"), in.Guest, in.Action, func(err error) {
-		<-named
-		s.note(r, "", word, target, err, "")
-	})
-	target = g.Name + " on " + sys.Name
-	if err != nil && g.Name != "" && !errors.Is(err, vault.ErrLocked) && !errors.Is(err, vault.ErrNoPassphrase) {
-		s.note(r, "", word, target, err, "")
-	}
-	close(named)
-	return nil, err
+	return nil, s.start(r, r.PathValue("id"), in.Guest, in.Action, "")
 }
 
 func (s *Server) vaultPassphrase(_ http.ResponseWriter, r *http.Request) (any, error) {

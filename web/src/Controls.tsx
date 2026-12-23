@@ -3,8 +3,9 @@ import { api, type Action, type CredentialField, type Guest, type Kind, type Sys
 import { Button, Card, Dialog, Field, Note, Tag, useAction, type IconName } from './ui'
 
 type Words = { button: string; busy: string; icon: IconName }
-const machine = (g: Guest) => g.kind === 'vm' || g.kind === 'lxc'
-const words = (a: Action, g: Guest): Words =>
+type Item = Pick<Guest, 'name' | 'kind'>
+const machine = (g: Item) => g.kind === 'vm' || g.kind === 'lxc'
+export const words = (a: Action, g: Item): Words =>
   a === 'update' ? { button: 'Update', busy: 'Updating', icon: 'up' }
     : a === 'cancel' ? { button: 'Cancel job', busy: 'Cancelling', icon: 'bad' }
     : a === 'identify' ? { button: 'Find it', busy: 'Calling it', icon: 'bulb' }
@@ -25,6 +26,24 @@ export function JobError({ s, g }: { s: System; g: Guest }) {
   return j ? <tr><td colSpan={5}><Note tone="bad">{g.name}: {words(j.action, g).button.toLowerCase()} didn't work. {j.error}</Note></td></tr> : null
 }
 
+/** The question before anything goes down. */
+export function ConfirmAction({ action, item: g, busy, error, go, cancel }: { action: Action; item: Item; busy: boolean; error: string; go: () => void; cancel: () => void }) {
+  const { button } = words(action, g)
+  return (
+    <Dialog title={action === 'cancel' ? 'Cancel this print job?' : `${button} ${g.name}?`} onClose={cancel}>
+      <p>{action === 'cancel' ? `“${g.name}” leaves the queue. To print it later, send it again.`
+        : g.kind === 'printer' ? 'New jobs wait in the queue until you resume it. A page that is printing may still finish.'
+        : g.kind === 'game' ? `Ringtail stops the game server cleanly. Anyone playing on ${g.name} is disconnected${action === 'stop' ? '' : ' until it is back'}.`
+        : action === 'stop'
+        ? `Anything that uses ${g.name} stops working until you start it again.`
+        : `Anything that uses ${g.name} stops working until it is back.`}</p>
+      {machine(g) && <p>{g.kind === 'vm' ? 'The system inside is asked to shut down cleanly. ' : ''}If this controller runs inside it, you lose this page too.</p>}
+      {error && <Note tone="bad">{error}</Note>}
+      <div className="row"><Button look="danger" disabled={busy} onClick={go}>{button}</Button><Button onClick={cancel}>{action === 'cancel' ? 'Keep it' : 'Cancel'}</Button></div>
+    </Dialog>
+  )
+}
+
 export function GuestActions({ s, g, reload }: { s: System; g: Guest; reload: () => Promise<void> }) {
   const [ask, setAsk] = useState<Action>()
   const { busy, error, run, clear } = useAction()
@@ -33,7 +52,6 @@ export function GuestActions({ s, g, reload }: { s: System; g: Guest; reload: ()
   const go = async (action: Action) => {
     if (await run(async () => { await api('POST', `/systems/${s.id}/actions`, { guest: g.id, action }); await reload() })) setAsk(undefined)
   }
-  const w = ask && words(ask, g)
   return (
     <div className="acts">
       {g.actions?.map(a => {
@@ -44,19 +62,7 @@ export function GuestActions({ s, g, reload }: { s: System; g: Guest; reload: ()
         )
       })}
       {error && !ask && <Note tone="bad">{error}</Note>}
-      {ask && w && (
-        <Dialog title={ask === 'cancel' ? 'Cancel this print job?' : `${w.button} ${g.name}?`} onClose={() => setAsk(undefined)}>
-          <p>{ask === 'cancel' ? `“${g.name}” leaves the queue. To print it later, send it again.`
-            : g.kind === 'printer' ? 'New jobs wait in the queue until you resume it. A page that is printing may still finish.'
-            : g.kind === 'game' ? `Ringtail stops the game server cleanly. Anyone playing on ${g.name} is disconnected${ask === 'stop' ? '' : ' until it is back'}.`
-            : ask === 'stop'
-            ? `Anything that uses ${g.name} stops working until you start it again.`
-            : `Anything that uses ${g.name} stops working until it is back.`}</p>
-          {machine(g) && <p>{g.kind === 'vm' ? 'The system inside is asked to shut down cleanly. ' : ''}If this controller runs inside it, you lose this page too.</p>}
-          {error && <Note tone="bad">{error}</Note>}
-          <div className="row"><Button look="danger" disabled={busy} onClick={() => go(ask)}>{w.button}</Button><Button onClick={() => setAsk(undefined)}>{ask === 'cancel' ? 'Keep it' : 'Cancel'}</Button></div>
-        </Dialog>
-      )}
+      {ask && <ConfirmAction action={ask} item={g} busy={busy} error={error} go={() => go(ask)} cancel={() => setAsk(undefined)} />}
     </div>
   )
 }

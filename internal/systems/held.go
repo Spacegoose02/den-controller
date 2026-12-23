@@ -77,7 +77,7 @@ func (h *Held) CheckArray(ctx context.Context) error {
 // Act runs an action on a guest and waits until the guest's state shows it.
 // When ctx ends first, the action itself goes on.
 func (h *Held) Act(ctx context.Context, guest, action string) error {
-	s, g, err := h.m.listed(h.s.ID, guest, action)
+	s, g, err := h.m.Can(h.s.ID, guest, action)
 	if err != nil {
 		return err
 	}

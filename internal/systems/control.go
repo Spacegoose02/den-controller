@@ -88,7 +88,7 @@ func (m *Manager) DropControl(id string) error {
 
 // Act starts an action on a guest in the background. done gets the result.
 func (m *Manager) Act(id, guest, action string, done func(error)) (System, plugin.Guest, error) {
-	s, g, err := m.listed(id, guest, action)
+	s, g, err := m.Can(id, guest, action)
 	if err != nil {
 		return s, g, err
 	}
@@ -100,8 +100,9 @@ func (m *Manager) Act(id, guest, action string, done func(error)) (System, plugi
 	return s, g, m.launch(k, s, c, g, action, done)
 }
 
-// listed finds a guest, if the latest snapshot offers this action for it.
-func (m *Manager) listed(id, guest, action string) (System, plugin.Guest, error) {
+// Can finds a guest, if the latest snapshot offers this action for it. It
+// doesn't need the vault.
+func (m *Manager) Can(id, guest, action string) (System, plugin.Guest, error) {
 	var g plugin.Guest
 	s, err := m.Get(id)
 	if err != nil {
