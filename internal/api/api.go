@@ -104,6 +104,8 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/systems/{id}/refresh", member, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, s.Systems.Refresh(r.PathValue("id"))
 	})
+	h("GET /api/systems/{id}/logs", member, s.logSources)
+	h("GET /api/systems/{id}/log", member, s.readLog)
 	h("GET /api/updates", member, func(http.ResponseWriter, *http.Request) (any, error) { return s.Systems.AllUpdates() })
 	h("POST /api/updates/check", member, func(http.ResponseWriter, *http.Request) (any, error) {
 		s.Systems.CheckUpdates()

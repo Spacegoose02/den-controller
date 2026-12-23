@@ -46,7 +46,9 @@ type System struct {
 	Jobs    []Job  `json:"jobs,omitempty"`
 	// Updates is how many updates were found, or -1 while that is unknown.
 	Updates int `json:"updates"`
-	pin     string
+	// Logs is null, or the kinds of guest that have logs besides the system itself.
+	Logs []string `json:"logs"`
+	pin  string
 }
 
 // Status is the result of the latest check.
@@ -128,6 +130,9 @@ func (m *Manager) load(id string) ([]System, error) {
 		s.Pinned = s.pin != ""
 		k, _ := kind(s.Kind)
 		s.KindName = k.Name
+		if k.Logs != nil {
+			s.Logs = k.Logs.Guests
+		}
 		out = append(out, s)
 	}
 	return out, rows.Err()
