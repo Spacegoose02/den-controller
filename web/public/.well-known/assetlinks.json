@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.github.spacegoose02.den",
+      "sha256_cert_fingerprints": ["06:6F:A7:93:3C:7B:FB:6E:7E:AB:7D:71:AA:E9:96:1F:12:AD:29:A4:3B:6E:4B:1E:A1:6E:D7:85:28:98:B7:F4"]
+    }
+  }
+]

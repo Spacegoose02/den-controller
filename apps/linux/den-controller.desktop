@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Den Controller
+Comment=One control panel for your servers and network
+Exec=den-controller
+TryExec=den-controller
+Icon=den-controller
+Categories=System;Monitor;
+Keywords=server;container;docker;proxmox;unraid;procyon;
+Terminal=false
+Actions=address;
+
+[Desktop Action address]
+Name=Change the controller's address
+Exec=den-controller -setup

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Den Controller</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="page.css">
+    <script src="page.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <h1><img src="icon.svg" alt="" width="48" height="48">Den Controller</h1>
+      <form>
+        <label for="address">Your controller's address</label>
+        <input id="address" placeholder="https://den.example.com" autocomplete="url" autocapitalize="none" spellcheck="false" autofocus required aria-describedby="help">
+        <p id="help">Use the address you open in your browser. Passkeys work only at the name you set them up with, not at an IP address.</p>
+        <div id="note" role="status" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17h.01"/></svg><span></span></div>
+        <div class="row">
+          <button id="go" type="submit">Connect</button>
+          <button id="anyway" type="button" hidden>Open anyway</button>
+        </div>
+      </form>
+      <footer></footer>
+    </main>
+  </body>
+</html>

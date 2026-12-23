@@ -1,0 +1,24 @@
+# Makes the .deb and .rpm packages. apps/build.sh fills in the variables.
+name: den-controller
+arch: ${ARCH}
+version: ${VERSION}
+maintainer: Den Controller <noreply@example.com>
+description: Opens your Den Controller in a window of its own
+homepage: https://github.com/Spacegoose02/den-controller
+section: admin
+# Any one of these browsers draws the window. Flatpak ones work too, so none is required.
+recommends:
+  - xdg-utils
+contents:
+  - src: ${OUT}/den-controller
+    expand: true
+    dst: /usr/bin/den-controller
+    file_info: { mode: 0755 }
+  - src: apps/linux/den-controller.desktop
+    dst: /usr/share/applications/den-controller.desktop
+  - src: web/public/icons/icon.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/den-controller.svg
+  - src: web/public/icons/icon-512.png
+    dst: /usr/share/icons/hicolor/512x512/apps/den-controller.png
+  - src: web/public/icons/icon-192.png
+    dst: /usr/share/icons/hicolor/192x192/apps/den-controller.png

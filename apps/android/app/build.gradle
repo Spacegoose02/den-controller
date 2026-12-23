@@ -1,0 +1,56 @@
+plugins {
+    id 'com.android.application'
+}
+
+def appVersion = file('../../VERSION').text.trim()
+def (major, minor, patch) = appVersion.tokenize('.')*.toInteger()
+// CI passes the signing key. Without one, the build makes an unsigned APK.
+def key = System.getenv('DEN_KEYSTORE')
+
+android {
+    namespace = 'io.github.spacegoose02.den'
+    compileSdk = 36
+    defaultConfig {
+        applicationId = 'io.github.spacegoose02.den'
+        minSdk = 26
+        targetSdk = 36
+        versionCode = major * 10000 + minor * 100 + patch
+        versionName = appVersion
+    }
+    signingConfigs {
+        if (key) {
+            release {
+                storeFile = file(key)
+                storeType = 'pkcs12'
+                storePassword = System.getenv('DEN_KEYSTORE_PASSWORD')
+                keyAlias = 'den'
+                keyPassword = System.getenv('DEN_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            if (key) signingConfig = signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    dependenciesInfo { includeInApk = false }
+    lint {
+        warningsAsErrors = true
+        // New library versions come out all the time, and mustn't break the build.
+        disable 'GradleDependency', 'AndroidGradlePluginVersion', 'NewerVersionAvailable', 'OldTargetApi'
+    }
+}
+
+dependencies {
+    // Opens the controller in the phone's own browser, as a Trusted Web Activity.
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
+    implementation 'androidx.appcompat:appcompat:1.7.1'
+    testImplementation 'junit:junit:4.13.2'
+}
