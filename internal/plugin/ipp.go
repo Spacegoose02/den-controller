@@ -231,7 +231,7 @@ var ippPaths = []string{"/ipp/print", "/ipp/printer", "/ipp", "/"}
 // ipp runs an operation on the printer and returns the groups of its answer.
 func ipp(ctx context.Context, c *Client, op int, user string, attrs ...ippAttr) ([]ippGroup, error) {
 	if user == "" {
-		user = self
+		user = Self
 	}
 	for _, path := range ippPaths {
 		uri := strings.Replace(c.Base, "http", "ipp", 1) + path // https becomes ipps

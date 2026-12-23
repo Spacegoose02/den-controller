@@ -34,6 +34,10 @@ type Kind struct {
 	// Control is nil for systems the controller can only watch.
 	Control *Control `json:"control"`
 
+	// Server marks a machine that a shutdown can include: it runs other things
+	// and takes a restricted SSH key. Leave it off for firewalls and switches.
+	Server bool `json:"-"`
+
 	// ReadOnly checks what the credential may do. It returns ErrTooPowerful
 	// when it can change things and ErrUnverified when the system won't say.
 	ReadOnly func(context.Context, *Client) error `json:"-"`
@@ -104,6 +108,13 @@ type Store struct {
 	Detail string  `json:"detail,omitempty"`
 }
 
+// Array is a storage array that can be stopped apart from its server.
+type Array struct {
+	State string `json:"state"` // started, stopped or other
+	// Busy says what stopping it would interrupt, such as "a parity check (40%)".
+	Busy string `json:"busy,omitempty"`
+}
+
 // Supply is a printer's ink, toner or waste container.
 type Supply struct {
 	Name   string  `json:"name"`
@@ -126,6 +137,7 @@ type Snapshot struct {
 	Stores  []Store `json:"stores"`
 	UPS     []UPS   `json:"ups"`
 	Issues  []Issue `json:"issues"`
+	Array   *Array  `json:"array,omitempty"`
 
 	Supplies []Supply `json:"supplies,omitempty"` // printers only
 }

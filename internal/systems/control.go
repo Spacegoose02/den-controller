@@ -86,8 +86,22 @@ func (m *Manager) DropControl(id string) error {
 	return nil
 }
 
-// Can reports whether an action makes sense for a guest right now: controls are
-// on, and the latest snapshot lists it. It doesn't need the vault.
+// Act starts an action on a guest in the background. done gets the result.
+func (m *Manager) Act(id, guest, action string, done func(error)) (System, plugin.Guest, error) {
+	s, g, err := m.Can(id, guest, action)
+	if err != nil {
+		return s, g, err
+	}
+	// Read the credential now, because the vault may lock while the action runs.
+	_, k, c, err := m.Open(id, vault.Locked)
+	if err != nil {
+		return s, g, err
+	}
+	return s, g, m.launch(k, s, c, g, action, done)
+}
+
+// Can finds a guest, if the latest snapshot offers this action for it. It
+// doesn't need the vault.
 func (m *Manager) Can(id, guest, action string) (System, plugin.Guest, error) {
 	var g plugin.Guest
 	s, err := m.Get(id)
@@ -114,25 +128,16 @@ func (m *Manager) Can(id, guest, action string) (System, plugin.Guest, error) {
 	return s, g, nil
 }
 
-// Act starts an action on a guest in the background. done gets the result.
-func (m *Manager) Act(id, guest, action string, done func(error)) (System, plugin.Guest, error) {
-	s, g, err := m.Can(id, guest, action)
-	if err != nil {
-		return s, g, err
-	}
-	// Read the credential now, because the vault may lock while the action runs.
-	_, k, c, err := m.Open(id, vault.Locked)
-	if err != nil {
-		return s, g, err
-	}
-
+// launch runs an action in the background, one at a time for each guest.
+func (m *Manager) launch(k plugin.Kind, s System, c *plugin.Client, g plugin.Guest, action string, done func(error)) error {
+	id, guest := s.ID, g.ID
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.root.Err() != nil {
-		return s, g, InputError{errors.New("the controller is shutting down")}
+		return InputError{errors.New("the controller is shutting down")}
 	}
 	if j := m.jobs[id][guest]; j != nil && j.ended.IsZero() {
-		return s, g, InputError{fmt.Errorf("%s is still busy with the last action", g.Name)}
+		return InputError{fmt.Errorf("%s is still busy with the last action", g.Name)}
 	}
 	if m.jobs[id] == nil {
 		m.jobs[id] = map[string]*Job{}
@@ -174,7 +179,7 @@ func (m *Manager) Act(id, guest, action string, done func(error)) (System, plugi
 			delete(m.jobs[id], guest)
 		}
 	}()
-	return s, g, nil
+	return nil
 }
 
 // installable reports whether the last look for updates found one for this
@@ -267,6 +272,22 @@ func (m *Manager) do(s System, c *plugin.Client, g plugin.Guest, action string, 
 // look checks the system again and returns the guest's new state. seen is
 // false when there was no fresh answer.
 func (m *Manager) look(id string, want plugin.Guest, action string) (state string, seen bool) {
+	st, ok := m.fresh(id)
+	if !ok {
+		return "", false
+	}
+	for _, g := range st.Data.Guests {
+		// An updated container has a new ID.
+		if g.ID == want.ID || action == plugin.Install && g.Kind == want.Kind && g.Name == want.Name {
+			return g.State, true
+		}
+	}
+	return "", true
+}
+
+// fresh checks the system again and waits for the answer. ok is false when it
+// didn't give one.
+func (m *Manager) fresh(id string) (st Status, ok bool) {
 	m.mu.RLock()
 	r := m.live[id]
 	var need int
@@ -275,31 +296,22 @@ func (m *Manager) look(id string, want plugin.Guest, action string) (state strin
 	}
 	m.mu.RUnlock()
 	if r == nil || m.Refresh(id) != nil {
-		return "", false
+		return st, false
 	}
 	for range 200 {
 		m.mu.RLock()
 		ended, st := r.ended, r.status
 		m.mu.RUnlock()
 		if ended >= need {
-			if st.GoodAt != st.CheckedAt || st.Data == nil {
-				return "", false
-			}
-			for _, g := range st.Data.Guests {
-				// An updated container has a new ID.
-				if g.ID == want.ID || action == plugin.Install && g.Kind == want.Kind && g.Name == want.Name {
-					return g.State, true
-				}
-			}
-			return "", true
+			return st, st.GoodAt == st.CheckedAt && st.Data != nil
 		}
 		select {
 		case <-m.root.Done():
-			return "", false
+			return st, false
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	return "", false
+	return st, false
 }
 
 // jobsOf lists running actions and recent failures. The caller holds m.mu.
