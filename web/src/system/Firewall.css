@@ -7,3 +7,4 @@
   .card form.fw-add { grid-template-columns: 1fr; }
   .fw-add .btn { margin-top: 0; }
 }
+.fw-name, .fw-what { display: block; overflow-wrap: anywhere; }

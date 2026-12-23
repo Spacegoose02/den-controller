@@ -12,6 +12,7 @@ import (
 
 const (
 	fwList   = "0b5d0b1c-6c51-4d3c-9f3a-1f1f4d1c0a01"
+	fwRule   = "0b5d0b1c-6c51-4d3c-9f3a-1f1f4d1c0a03"
 	fwChange = "0123456789abcdef0123456789abcdef"
 )
 
@@ -24,6 +25,10 @@ type opn struct {
 	refuse, stuck bool // OPNsense refuses the value, or can't load it
 	deaf, cut     bool // it answers no more once a change is made
 	keeps, undos  int
+	// Rules: whether the key may switch them, and the one rule as saved, before
+	// the change, and as loaded.
+	rules             bool
+	on, wasOn, loaded bool
 }
 
 func (o *opn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -42,7 +47,7 @@ func (o *opn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	say := func(v any) { _ = json.NewEncoder(w).Encode(v) }
 	type m = map[string]any
 	path := strings.TrimPrefix(r.URL.Path, "/api/")
-	if get := r.Method == "GET"; get != (path == "core/menu/search" || path == "denundo/service/status" || path == "firewall/alias/export") {
+	if get := r.Method == "GET"; get != (path == "core/menu/search" || path == "denundo/service/status" || path == "firewall/alias/export" || path == "firewall/filter/searchRule") {
 		w.WriteHeader(400)
 		return
 	}
@@ -56,7 +61,7 @@ func (o *opn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		say(m{"status": "ok", "version": 1, "ready": true, "open": o.open, "id": id, "left": left, "last": m{"id": fwChange, "result": o.result, "at": 1}})
 	case "denundo/service/start/90":
-		o.open, o.saved = true, o.content
+		o.open, o.saved, o.wasOn = true, o.content, o.on
 		say(m{"status": "started", "id": fwChange})
 	case "denundo/service/keep/" + fwChange:
 		o.keeps++
@@ -69,6 +74,7 @@ func (o *opn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "denundo/service/undo/" + fwChange:
 		o.undos++
 		o.open, o.result, o.content = false, "undone", o.saved
+		o.on, o.loaded = o.wasOn, o.wasOn
 		say(m{"status": "undoing"})
 	case "firewall/alias/export":
 		say(m{"aliases": m{"alias": m{
@@ -92,6 +98,31 @@ func (o *opn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		say(m{"status": "ok"})
+	case "firewall/filter/searchRule":
+		if !o.rules {
+			w.WriteHeader(403)
+			return
+		}
+		rule := m{"uuid": fwRule, "enabled": "0", "action": "block", "interface": "lan", "%interface": "LAN", "direction": "in", "%direction": "In",
+			"%ipprotocol": "IPv4", "ipprotocol": "inet", "protocol": "TCP", "source_net": "blocked", "source_not": "0", "destination_net": "wanip", "destination_not": "1",
+			"destination_port": "443", "description": "Keep out", "alias_meta_destination_net": []m{{"value": "wanip", "%value": "W&amp;N address"}}}
+		if o.on {
+			rule["enabled"] = "1"
+		}
+		if o.loaded && r.URL.Query().Get("show_all") == "1" {
+			rule["pf_rules"] = 2
+		}
+		say(m{"rows": []m{rule, {"uuid": "", "legacy": true, "is_automatic": true, "interface": []string{}, "enabled": "1"}, {"legacy": true, "is_automatic": false}}})
+	case "firewall/filter/toggleRule/" + fwRule + "/1", "firewall/filter/toggleRule/" + fwRule + "/0":
+		o.on = strings.HasSuffix(path, "1")
+		say(m{"result": map[bool]string{true: "Enabled", false: "Disabled"}[o.on], "changed": true})
+	case "firewall/filter/apply":
+		if !o.stuck {
+			o.loaded = o.on
+		}
+		say(m{"status": "OK\n\n"})
+	case "firewall/filter/flushInspectCache":
+		say(m{"status": "ok"})
 	default:
 		w.WriteHeader(403)
 	}
@@ -114,7 +145,7 @@ func TestFirewall(t *testing.T) {
 
 	// Only a key with exactly these rights is taken.
 	key := map[string]any{"secrets": map[string]string{"key": "key", "secret": "opn-secret"}}
-	for _, menu := range []string{good + `,{"Url":"/ui/firewall/filter"}`, `{"Url":"/index.php?logout"}`, `{"Url":"/ui/firewall/alias"}`} {
+	for _, menu := range []string{good + `,{"Url":"/ui/firewall/source_nat"}`, `{"Url":"/index.php?logout"}`, `{"Url":"/ui/firewall/alias"}`} {
 		o.menu = menu
 		r.want(422, "PUT", at+"/control", key)
 	}
@@ -173,6 +204,38 @@ func TestFirewall(t *testing.T) {
 	do(422, "add", "192.0.2.7")
 	if o.undos != 1 || strings.Contains(o.content, "192.0.2.7") {
 		t.Error("stuck:", o.undos, o.content)
+	}
+	o.stuck = false
+
+	// Rules show and switch only when the key may do that.
+	if out = r.want(200, "GET", fw, nil); out["rules"] != nil || len(out["notes"].([]any)) != 1 {
+		t.Error(out)
+	}
+	flip := func(status int, what string) map[string]any {
+		return r.want(status, "POST", fw, map[string]any{"do": what, "rule": fwRule})
+	}
+	flip(422, "on")
+	o.rules = true
+	out = r.want(200, "GET", fw, nil)
+	if l := out["rules"].([]any); len(l) != 1 || len(out["notes"].([]any)) != 1 {
+		t.Error(out)
+	} else if x := l[0].(map[string]any); x["on"] != false || x["name"] != "Keep out" || x["where"] != "LAN" || x["what"] != "IPv4 TCP from blocked to anything but W&N address port 443" {
+		t.Error(x)
+	}
+	flip(422, "off") // it already is
+	r.want(422, "POST", fw, map[string]any{"do": "on", "rule": "x"})
+	if out = flip(200, "on"); out["open"].(map[string]any)["text"] != "Turn on the rule “Keep out” (block, LAN)" || !o.loaded {
+		t.Error(out)
+	}
+	settle(200, "keep")
+	flip(200, "off")
+	if settle(200, "undo"); !o.on || !o.loaded {
+		t.Error("the rule isn't back on")
+	}
+	o.stuck, o.undos = true, 0 // OPNsense says OK and loads nothing
+	flip(422, "off")
+	if o.undos != 1 || !o.on {
+		t.Error("a rule that wasn't loaded:", o.undos, o.on)
 	}
 	o.stuck, o.deaf = false, true
 	do(422, "add", "192.0.2.7")

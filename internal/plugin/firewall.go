@@ -9,8 +9,8 @@ import (
 	"strings"
 )
 
-// Firewall describes how a kind of firewall changes its address lists. All of
-// it uses the control credential. A change that nobody keeps in time has to be
+// Firewall describes how a kind of firewall changes its address lists and
+// switches its rules. All of it uses the control credential. A change that nobody keeps in time has to be
 // taken back by the firewall itself, because the change may have cut the
 // controller off.
 type Firewall struct {
@@ -42,6 +42,20 @@ type FirewallState struct {
 	Open  *FirewallOpen `json:"open"`  // the change that waits, if any
 	Last  *FirewallLast `json:"last"`  // how the change before it ended
 	Lists []AddressList `json:"lists"`
+	// Rules is nil when the credential may not switch rules. They are in the
+	// order in which the firewall tries them.
+	Rules []FirewallRule `json:"rules"`
+	Notes []string       `json:"notes"`
+}
+
+// FirewallRule is a rule that the owner made.
+type FirewallRule struct {
+	ID     string `json:"id"`
+	On     bool   `json:"on"`
+	Action string `json:"action"` // pass, block or reject
+	Where  string `json:"where"`  // the interfaces
+	Name   string `json:"name"`   // the owner's description, or else What
+	What   string `json:"what"`   // the traffic it is about
 }
 
 type FirewallOpen struct {
@@ -70,32 +84,49 @@ type AddressList struct {
 const (
 	ListAdd    = "add"
 	ListRemove = "remove"
+	RuleOn     = "on"
+	RuleOff    = "off"
 )
 
-// FirewallChange adds an address to a list or removes one.
+// FirewallChange adds an address to a list, removes one, or switches a rule.
 type FirewallChange struct {
-	Do      string      `json:"do"`
-	List    string      `json:"list"` // AddressList.ID
-	Address string      `json:"address"`
-	To      AddressList `json:"-"` // the list as it was, from Prepare
+	Do      string       `json:"do"`
+	List    string       `json:"list"` // AddressList.ID
+	Address string       `json:"address"`
+	Rule    string       `json:"rule"` // FirewallRule.ID
+	To      AddressList  `json:"-"`    // the list as it was, from Prepare
+	Of      FirewallRule `json:"-"`    // the rule as it was, from Prepare
 }
+
+// OfRule reports whether the change is about a rule and not about a list.
+func (x FirewallChange) OfRule() bool { return x.Do == RuleOn || x.Do == RuleOff }
 
 // Prepare checks a change against what the firewall shows now.
 func (x *FirewallChange) Prepare(s *FirewallState) error {
-	x.Address = strings.TrimSpace(x.Address)
-	at := slices.IndexFunc(s.Lists, func(l AddressList) bool { return l.ID == x.List })
-	if at < 0 {
-		return errors.New("this list isn't on the firewall any more")
-	}
-	x.To = s.Lists[at]
 	switch {
-	case x.Do != ListAdd && x.Do != ListRemove:
+	case !slices.Contains([]string{ListAdd, ListRemove, RuleOn, RuleOff}, x.Do):
 		return errors.New("choose what to do")
 	case !s.Ready:
 		return errors.New("the undo helper on the firewall isn't ready, so nothing was changed: paste its commands again")
 	case s.Open != nil:
 		return errors.New("another change is still open: keep it or undo it first")
 	}
+	if x.OfRule() {
+		at := slices.IndexFunc(s.Rules, func(r FirewallRule) bool { return r.ID == x.Rule })
+		if at < 0 {
+			return errors.New("this rule isn't on the firewall any more, or the control credential may not switch it")
+		}
+		if x.Of = s.Rules[at]; x.Of.On == (x.Do == RuleOn) {
+			return fmt.Errorf("this rule is already %s", x.Do)
+		}
+		return nil
+	}
+	x.Address = strings.TrimSpace(x.Address)
+	at := slices.IndexFunc(s.Lists, func(l AddressList) bool { return l.ID == x.List })
+	if at < 0 {
+		return errors.New("this list isn't on the firewall any more")
+	}
+	x.To = s.Lists[at]
 	there := slices.Contains(x.To.Items, x.Address)
 	if x.Do == ListRemove { // whatever is there may go, also names and ranges
 		if !there {
@@ -134,14 +165,21 @@ func (x FirewallChange) Items() []string {
 
 // Done reports whether the firewall shows the change.
 func (x FirewallChange) Done(s *FirewallState) bool {
+	if x.OfRule() {
+		at := slices.IndexFunc(s.Rules, func(r FirewallRule) bool { return r.ID == x.Rule })
+		return at >= 0 && s.Rules[at].On == (x.Do == RuleOn)
+	}
 	at := slices.IndexFunc(s.Lists, func(l AddressList) bool { return l.ID == x.List })
 	return at >= 0 && slices.Contains(s.Lists[at].Items, x.Address) == (x.Do == ListAdd)
 }
 
 // Say describes the change for the activity log.
 func (x FirewallChange) Say() string {
-	if x.Do == ListAdd {
+	switch x.Do {
+	case ListAdd:
 		return fmt.Sprintf("Add %s to %s", x.Address, x.To.Name)
+	case ListRemove:
+		return fmt.Sprintf("Remove %s from %s", x.Address, x.To.Name)
 	}
-	return fmt.Sprintf("Remove %s from %s", x.Address, x.To.Name)
+	return fmt.Sprintf("Turn %s the rule “%s” (%s, %s)", x.Do, x.Of.Name, x.Of.Action, x.Of.Where)
 }

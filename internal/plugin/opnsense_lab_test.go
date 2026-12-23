@@ -37,7 +37,7 @@ func TestOPNsenseLab(t *testing.T) {
 	as := func(user string) *Client {
 		return &Client{Base: base, HTTP: NewHTTP(cert.Fingerprint), Secret: func(n string) (string, error) { return keys[user][n], nil }}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 14*time.Minute)
 	defer cancel()
 	must := func(what string, err error) {
 		t.Helper()
@@ -61,9 +61,7 @@ func TestOPNsenseLab(t *testing.T) {
 	if err := OPNsense.ReadOnly(ctx, as("denlist")); !errors.Is(err, ErrTooPowerful) {
 		t.Errorf("the control key passes for read-only: %v", err)
 	}
-	if err := OPNsense.Control.Check(ctx, as("denctl")); !errors.Is(err, ErrTooMuch) {
-		t.Errorf("a key that also changes rules: %v", err)
-	}
+	must("the control key that also switches rules", OPNsense.Control.Check(ctx, as("denctl")))
 	if err := OPNsense.Control.Check(ctx, as("denread")); !errors.Is(err, ErrReadOnly) {
 		t.Errorf("a key that can only look: %v", err)
 	}
@@ -171,6 +169,82 @@ func TestOPNsenseLab(t *testing.T) {
 	if _, l = read(); slices.Contains(l.Items, own) || strings.Contains(table(), own) {
 		t.Errorf("still shut out: %+v %s", l, table())
 	}
+
+	// The same for a rule. The list may hold our own address while its rule is
+	// off, and turning the rule on shuts us out.
+	r := as("denctl")
+	rule := func() FirewallRule {
+		t.Helper()
+		r.HTTP.CloseIdleConnections()
+		s, err := opnFirewall(ctx, r)
+		must("reading the rules", err)
+		for _, x := range s.Rules {
+			if x.Name == "keeps out lab_list" {
+				return x
+			}
+		}
+		t.Fatalf("the rule isn't there: %+v %v", s.Rules, s.Notes)
+		return FirewallRule{}
+	}
+	loaded := func() bool {
+		out, _ := exec.CommandContext(ctx, "ssh", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
+			"root@192.168.1.1", "pfctl -sr").Output()
+		return strings.Contains(string(out), "<lab_list>")
+	}
+	flip := func(do string) error {
+		t.Helper()
+		s, err := opnFirewall(ctx, r)
+		must("reading the rules", err)
+		x := FirewallChange{Do: do, Rule: rule().ID}
+		must("preparing the rule", x.Prepare(s))
+		t.Log(x.Say())
+		return opnTry(ctx, r, x)
+	}
+	keep := func() {
+		t.Helper()
+		h, err := opnHelper(ctx, r)
+		must("looking", err)
+		must("keeping", opnKeep(ctx, r, h.ID))
+		ended("kept")
+	}
+	if s, _ := read(); s.Rules != nil || len(s.Notes) != 1 {
+		t.Errorf("a key without the right shows rules: %+v %v", s.Rules, s.Notes)
+	}
+	t.Logf("%+v", rule())
+	if !rule().On {
+		must("turning the rule on", flip(RuleOn))
+		keep()
+	}
+	must("turning the rule off", flip(RuleOff))
+	if loaded() {
+		t.Error("the rule is still loaded")
+	}
+	h, err := opnHelper(ctx, r)
+	must("looking", err)
+	must("undoing", opnUndo(ctx, r, h.ID))
+	ended("undone")
+	if !rule().On || !loaded() {
+		t.Error("the rule isn't back")
+	}
+	must("turning the rule off", flip(RuleOff))
+	keep()
+	must("adding ourselves", try(ListAdd, own))
+	keep()
+	t.Logf("turning on the rule that shuts us out: %v", flip(RuleOn))
+	r.HTTP.CloseIdleConnections()
+	look, stop = context.WithTimeout(ctx, 5*time.Second)
+	if _, err := opnHelper(look, r); err == nil {
+		t.Error("the rule didn't shut us out, so this proves nothing")
+	}
+	stop()
+	ended("expired")
+	if rule().On || loaded() {
+		t.Error("the rule that shuts us out is still on")
+	}
+	must("removing ourselves", try(ListRemove, own))
+	keep()
+	must("turning the rule on", flip(RuleOn))
+	keep()
 
 	// OPNsense's own refusal, for something Prepare would have stopped.
 	s2, l = read()
