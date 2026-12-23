@@ -352,16 +352,28 @@ func procyonFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 	}
 
 	var ups struct {
-		Mode, Error   string
-		ChargePercent float64
-		Flags         []string
+		Mode, Error, Model         string
+		ChargePercent, LoadPercent *float64
+		RuntimeSeconds             int64
+		Flags                      []string
 	}
-	if procyonTool(ctx, c, "ups_status", &ups) == nil {
-		for _, f := range ups.Flags {
-			if f == "OB" {
-				s.Bad("Running on UPS battery, %.0f%% left", ups.ChargePercent)
-			}
+	if procyonTool(ctx, c, "ups_status", &ups) == nil && ups.Mode != "" {
+		u := UPS{ID: "ups/" + ups.Mode, Name: ups.Model, Charge: -1, Load: -1, Runtime: max(ups.RuntimeSeconds, 0), Detail: strings.Join(ups.Flags, " ")}
+		if u.Name == "" {
+			u.Name = "UPS"
 		}
+		if ups.ChargePercent != nil {
+			u.Charge = *ups.ChargePercent
+		}
+		if ups.LoadPercent != nil {
+			u.Load = *ups.LoadPercent
+		}
+		u.State = upsState(ups.Flags, u.Charge)
+		if ups.Error != "" {
+			// Procyon still shows its last reading, which may no longer be true.
+			u.State, u.Detail, ups.Flags = UPSUnknown, short(ups.Error), nil
+		}
+		s.addUPS(u, ups.Flags)
 	}
 	if len(missing) > 0 {
 		s.Warn("Procyon didn't return %s", strings.Join(missing, ", "))
