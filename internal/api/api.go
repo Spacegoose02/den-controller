@@ -3,6 +3,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,9 @@ import (
 )
 
 type Server struct {
+	// Ctx ends when the controller shuts down. DB is for features with their own tables.
+	Ctx     context.Context
+	DB      *sql.DB
 	Auth    *auth.Auth
 	Vault   *vault.Vault
 	Audit   *audit.Log
@@ -37,6 +41,8 @@ type Server struct {
 	Origin string
 	// Proxies may say who the real visitor is with X-Forwarded-For.
 	Proxies []netip.Prefix
+
+	routes map[string]level
 }
 
 type ctxKey struct{}
@@ -67,9 +73,24 @@ func fail(status int, code, msg string) error { return &apiError{status, code, m
 
 type handler func(http.ResponseWriter, *http.Request) (any, error)
 
+// features add routes from their own files, so that nobody has to edit
+// Handler: func init() { feature(func(s *Server, h route) { h("GET /api/x", member, ...) }) }
+var features []func(*Server, route)
+
+type route func(pattern string, l level, f handler)
+
+func feature(f func(*Server, route)) { features = append(features, f) }
+
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	h := func(pattern string, l level, f handler) { mux.HandleFunc(pattern, s.wrap(l, f)) }
+	s.routes = map[string]level{}
+	h := func(pattern string, l level, f handler) {
+		s.routes[pattern] = l
+		mux.HandleFunc(pattern, s.wrap(l, f))
+	}
+	for _, f := range features {
+		f(s, h)
+	}
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	h("GET /api/status", open, s.status)
@@ -100,7 +121,7 @@ func (s *Server) Handler() http.Handler {
 
 	h("GET /api/systems", member, func(http.ResponseWriter, *http.Request) (any, error) { return s.Systems.List() })
 	h("GET /api/systems/{id}", member, func(_ http.ResponseWriter, r *http.Request) (any, error) { return s.Systems.Get(r.PathValue("id")) })
-	h("GET /api/kinds", member, func(http.ResponseWriter, *http.Request) (any, error) { return systems.Kinds, nil })
+	h("GET /api/kinds", member, func(http.ResponseWriter, *http.Request) (any, error) { return plugin.Kinds(), nil })
 	h("POST /api/systems/{id}/refresh", member, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, s.Systems.Refresh(r.PathValue("id"))
 	})

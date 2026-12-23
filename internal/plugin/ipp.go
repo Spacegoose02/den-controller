@@ -250,6 +250,7 @@ func ipp(ctx context.Context, c *Client, op int, user string, attrs ...ippAttr) 
 		var status int
 		var groups []ippGroup
 		for _, version := range []uint16{0x0200, 0x0101} {
+			groups = nil
 			b, err := c.Do(ctx, "POST", path, http.Header{"Content-Type": {"application/ipp"}}, bytes.NewReader(ippEncode(version, op, all)))
 			var http *StatusError
 			switch {
@@ -271,8 +272,8 @@ func ipp(ctx context.Context, c *Client, op int, user string, attrs ...ippAttr) 
 		if status < 0x0100 {
 			return groups, nil
 		}
-		// Not found: a job that is gone, or the wrong path.
-		if status == 0x0406 && groups == nil {
+		// Not found: the wrong path, unless the printer says it about a job.
+		if status == 0x0406 && (groups == nil || op != ippCancelJob) {
 			continue
 		}
 		e := &ippError{status: status}

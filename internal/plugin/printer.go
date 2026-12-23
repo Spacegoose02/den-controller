@@ -9,6 +9,8 @@ import (
 	"strings"
 )
 
+func init() { Register(Printer) }
+
 // Printer is any network printer that speaks IPP. Looking needs no
 // credential: printers tell everyone on the network their state.
 var Printer = Kind{

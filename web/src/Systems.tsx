@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from 'react'
-import { api, ApiError, type Cert, type Guest, type Kind, type Node, type Store, type Supply, type System } from './api'
+import { api, ApiError, type Cert, type Guest, type Kind, type Node, type Store, type System } from './api'
 import { Controls, CredentialFields, GuestActions, JobError, JobTag } from './Controls'
+import { sections } from './extend'
 import { ago, Button, bytes, Card, Dialog, Field, Meter, Note, StateTag, Tag, uptime, useAction, when } from './ui'
 
 export function Systems({ path }: { path: string[] }) {
@@ -109,26 +110,12 @@ const guestTag = (g: Guest) =>
 const storeTag = (s: Store) =>
   s.state === 'ok' ? <Tag tone="ok">OK</Tag> : s.state === 'warn' ? <Tag tone="warn">Warning</Tag> : s.state === 'bad' ? <Tag tone="bad">Problem</Tag> : <Tag tone="idle">Idle</Tag>
 
-const Supplies = ({ list }: { list: Supply[] }) => (
-  <Card title="Ink and toner" className="flush">
-    <table>
-      <thead><tr><th>Name</th><th>State</th><th>Level</th></tr></thead>
-      <tbody>{list.map((x, i) => (
-        <tr key={i + x.name}>
-          <td><b>{x.name}</b></td>
-          <td>{x.state === 'idle' ? <Tag tone="idle">Unknown</Tag> : x.state === 'ok' ? <Tag tone="ok">OK</Tag>
-            : <Tag tone={x.state === 'bad' ? 'bad' : 'warn'}>{x.waste ? 'Nearly full' : x.state === 'bad' ? 'Empty' : 'Low'}</Tag>}</td>
-          <td>{x.level < 0 ? <span className="m">{x.detail}</span> : <Meter label={x.waste ? 'Full' : 'Left'} value={x.level} level={x.state === 'bad' ? 'full' : x.state === 'warn' ? 'high' : ''} />}</td>
-        </tr>
-      ))}</tbody>
-    </table>
-  </Card>
-)
-
 function Detail({ s, reload }: { s: System; reload: () => Promise<void> }) {
   const [gone, setGone] = useState(false)
   const { busy, error, run } = useAction()
   const d = s.status.data
+  const between = (from: number, to: number) =>
+    sections.filter(x => x.order >= from && x.order < to && x.shows(s)).map((x, i) => <x.Component key={i} s={s} reload={reload} />)
   const many = (d?.nodes?.length ?? 0) > 1
   return (
     <>
@@ -154,6 +141,7 @@ function Detail({ s, reload }: { s: System; reload: () => Promise<void> }) {
         {!!d?.issues?.length && <ul className="issues">{d.issues.map(i => <li key={i.text}><Tag tone={i.level === 'bad' ? 'bad' : 'warn'}>{i.text}</Tag></li>)}</ul>}
       </Card>
       {d && <>
+        {between(-Infinity, 1)}
         <div className="grid">
           {d.nodes?.map(n => (
             <Card key={n.name} title={n.name || s.name} side={n.uptime > 0 ? 'Up ' + uptime(n.uptime) : ''}>
@@ -181,8 +169,9 @@ function Detail({ s, reload }: { s: System; reload: () => Promise<void> }) {
             </Card>
           )
         })}
-        {!!d.supplies?.length && <Supplies list={d.supplies} />}
+        {between(1, 50)}
         {!!d.guests?.length && <Controls s={s} reload={reload} />}
+        {between(50, 100)}
         {!!d.stores?.length && (
           <Card title="Storage" className="flush">
             <table>
@@ -199,6 +188,7 @@ function Detail({ s, reload }: { s: System; reload: () => Promise<void> }) {
             </table>
           </Card>
         )}
+        {between(100, Infinity)}
       </>}
       {gone && (
         <Dialog title={`Remove ${s.name}?`} onClose={() => setGone(false)}>

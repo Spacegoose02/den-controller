@@ -12,6 +12,8 @@ import (
 	"time"
 )
 
+func init() { Register(Ringtail) }
+
 // Ringtail runs game servers. It is reached through its API for Stream Decks
 // and scripts, with a personal access token.
 var Ringtail = Kind{
