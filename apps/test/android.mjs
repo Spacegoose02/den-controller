@@ -1,0 +1,145 @@
+// Runs the Android app against a real controller on an emulator that allows "adb root":
+//   node apps/test/android.mjs <controller> <apk> <folder for pictures>
+// The passkey itself comes from Chrome's own test authenticator.
+import { execFileSync, spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const { chromium } = createRequire(import.meta.url)('playwright-core')
+const [den, apk, shots] = process.argv.slice(2)
+const pkg = 'io.github.spacegoose02.den'
+const dir = mkdtempSync(join(tmpdir(), 'den-android-'))
+const url = 'https://localhost:8430'
+mkdirSync(shots, { recursive: true })
+const pause = ms => new Promise(f => setTimeout(f, ms))
+const run = (cmd, ...args) => execFileSync(cmd, args, { encoding: 'utf8', cwd: dir, maxBuffer: 64 << 20 })
+const adb = (...args) => run('adb', ...args)
+const sh = cmd => adb('shell', cmd)
+const picture = name => writeFileSync(join(shots, name), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 64 << 20 }))
+async function until(what, f, ms = 60000) {
+  for (const end = Date.now() + ms; Date.now() < end; await pause(500)) {
+    let v
+    try { v = await f() } catch { v = null }
+    if (v) return v
+  }
+  throw new Error('gave up waiting: ' + what)
+}
+
+/** What is on the screen, as the accessibility service sees it. */
+const screen = () => {
+  sh('uiautomator dump /sdcard/ui.xml')
+  return sh('cat /sdcard/ui.xml')
+}
+async function tap(id) {
+  const [, a, b, c, d] = await until('the ' + id + ' button', () => screen().match(new RegExp(`resource-id="${pkg}:id/${id}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`)))
+  sh(`input tap ${(+a + +c) / 2 | 0} ${(+b + +d) / 2 | 0}`)
+}
+async function type(text) {
+  await tap('address')
+  sh('input keyevent KEYCODE_MOVE_END')
+  sh('input keyevent ' + Array(60).fill('KEYCODE_DEL').join(' '))
+  sh('input text ' + text)
+  sh('input keyevent KEYCODE_ESCAPE')
+}
+
+// A certificate authority of our own, installed the way an owner installs one.
+writeFileSync(join(dir, 'ext'), 'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\n')
+run('openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.crt', '-days', '30', '-subj', '/CN=Home test CA', '-addext', 'basicConstraints=critical,CA:TRUE')
+run('openssl', 'req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'den.key', '-out', 'den.csr', '-subj', '/CN=localhost')
+run('openssl', 'x509', '-req', '-in', 'den.csr', '-CA', 'ca.crt', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'den.crt', '-days', '30', '-extfile', 'ext')
+
+let log = ''
+const server = spawn(den, { env: { ...process.env, DEN_URL: url, DEN_LISTEN: '127.0.0.1:8430', DEN_DATA: join(dir, 'data'), DEN_KEYS: join(dir, 'keys'), DEN_TLS_CERT: join(dir, 'den.crt'), DEN_TLS_KEY: join(dir, 'den.key') } })
+server.stderr.on('data', d => { log += d })
+
+let b
+try {
+  adb('root')
+  await pause(3000)
+  adb('wait-for-device')
+  adb('reverse', 'tcp:8430', 'tcp:8430')
+  sh('settings put secure show_ime_with_hard_keyboard 0')
+  sh(`echo "chrome --no-first-run --disable-fre --no-default-browser-check" > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line`)
+  sh('am set-debug-app --persistent com.android.chrome')
+  console.log('Chrome', sh('dumpsys package com.android.chrome').match(/versionName=(\S+)/)?.[1], 'on Android', sh('getprop ro.build.version.release').trim())
+  adb('install', '-r', apk)
+  sh(`pm grant ${pkg} android.permission.POST_NOTIFICATIONS || true`)
+  adb('logcat', '-c')
+
+  // Before the phone trusts the certificate, the app says so.
+  const start = () => sh(`am start -W -n ${pkg}/.MainActivity`)
+  start()
+  await until('the address page', () => screen().includes(`${pkg}:id/address`))
+  picture('android-address.png')
+  await type('http://localhost:8430')
+  await tap('connect')
+  await until('a warning about http', () => screen().includes('an https address'))
+  await type('localhost:8430')
+  await tap('connect')
+  await until('a warning about the certificate', () => screen().includes('trust the certificate'))
+  picture('android-certificate.png')
+  console.log('ok: refused http and an untrusted certificate')
+
+  const hash = run('openssl', 'x509', '-in', 'ca.crt', '-noout', '-subject_hash_old').trim()
+  const store = '/data/misc/user/0/cacerts-added'
+  sh(`mkdir -p ${store}`)
+  adb('push', join(dir, 'ca.crt'), `${store}/${hash}.0`)
+  sh(`chown -R system:system ${store}; chmod 755 ${store}; chmod 644 ${store}/${hash}.0; restorecon -R ${store}`)
+  sh(`am force-stop ${pkg}; am force-stop com.android.chrome`)
+
+  start()
+  await type('localhost:8430')
+  await tap('connect')
+  await until('Chrome in front', () => /ResumedActivity.*com\.android\.chrome/.test(sh('dumpsys activity activities')))
+  adb('forward', 'tcp:19223', 'localabstract:chrome_devtools_remote')
+  b = await until('Chrome\'s debugging port', () => chromium.connectOverCDP('http://127.0.0.1:19223'))
+  const ctx = b.contexts()[0]
+  const main = await until('the controller', () => ctx.pages().find(p => p.url().startsWith(url)))
+  await main.getByLabel('Setup code').waitFor()
+
+  // Chrome drops its address bar only after the controller vouched for the app.
+  await until('the address bar to go away', () => {
+    const s = screen()
+    return s.includes('com.android.chrome') && !/com\.android\.chrome:id\/(url_bar|toolbar|location_bar)/.test(s)
+  }).catch(e => { picture('android-failed.png'); console.log(screen()); throw e })
+  console.log('ok: opened the controller full screen, without an address bar')
+
+  const cdp = await ctx.newCDPSession(main)
+  await cdp.send('WebAuthn.enable')
+  await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
+  await main.getByLabel('Setup code').fill(await until('the setup code', () => log.match(/setup code: (\S+)/)?.[1]))
+  await main.getByLabel('Your name').fill('test')
+  await main.getByLabel('Password', { exact: true }).fill('correct horse battery')
+  await main.getByLabel('Password again').fill('correct horse battery')
+  await main.getByRole('button', { name: 'Create account' }).click()
+  await main.getByLabel('Name for this passkey').fill('Android app')
+  await main.getByRole('button', { name: 'Add a passkey' }).click()
+  await main.getByLabel('I saved them somewhere safe').check()
+  await main.getByRole('button', { name: 'Continue' }).click()
+  await main.getByRole('button', { name: 'Sign out' }).click()
+  await main.getByRole('button', { name: 'Sign in with a passkey' }).waitFor()
+  picture('android-sign-in.png')
+  await main.getByRole('button', { name: 'Sign in with a passkey' }).click()
+  await main.getByRole('button', { name: 'Sign out' }).waitFor()
+  await pause(1000)
+  picture('android-signed-in.png')
+  console.log('ok: added a passkey and signed in with it')
+
+  // Later starts go straight there, still signed in.
+  sh('input keyevent KEYCODE_HOME')
+  sh(`am force-stop ${pkg}`)
+  start()
+  await until('Chrome in front again', () => /ResumedActivity.*com\.android\.chrome/.test(sh('dumpsys activity activities')))
+  if (screen().includes(`${pkg}:id/address`)) throw new Error('asked for the address again')
+  console.log('ok: the second start went straight there')
+} catch (e) {
+  try { picture('android-failed.png') } catch { /* the emulator may be gone */ }
+  writeFileSync(join(shots, 'logcat.txt'), adb('logcat', '-d'))
+  writeFileSync(join(shots, 'controller.txt'), log.replace(/setup code: \S+/, 'setup code: (hidden)'))
+  throw e
+} finally {
+  server.kill()
+}
+process.exit(0)

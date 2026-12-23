@@ -1,0 +1,186 @@
+name: Apps
+# Builds the Windows, Linux and Android apps, installs each one and signs in with it.
+# On main, a new number in apps/VERSION becomes a release.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - apps/**
+      - cmd/den-app/**
+      - web/public/.well-known/**
+      - web/public/icons/**
+      - .github/workflows/apps.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: apps-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: web/package-lock.json }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis desktop-file-utils
+      - run: desktop-file-validate apps/linux/den-controller.desktop
+      - run: go test ./cmd/den-app
+      - run: ./apps/build.sh
+      - name: Build and check the Android app
+        working-directory: apps/android
+        run: |
+          ./gradlew --no-daemon testReleaseUnitTest lintRelease assembleRelease
+          cp app/build/outputs/apk/release/app-release-unsigned.apk ../out/unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: apps, path: apps/out }
+      # The tests run against a controller that vouches for a throwaway signing key.
+      - name: Build a controller for the tests
+        run: |
+          mkdir test-out
+          keytool -genkeypair -keystore test.p12 -storetype PKCS12 -storepass testing -alias den -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Test"
+          TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/36.* | tail -1)
+          "$TOOLS/zipalign" -P 16 -f 4 apps/out/unsigned.apk aligned.apk
+          "$TOOLS/apksigner" sign --ks test.p12 --ks-pass pass:testing --out test-out/test.apk aligned.apk
+          FP=$(keytool -list -v -keystore test.p12 -storepass testing | sed -n 's/.*SHA256: //p' | head -1)
+          node -e 'const f="web/public/.well-known/assetlinks.json",fs=require("fs"),j=JSON.parse(fs.readFileSync(f));j[0].target.sha256_cert_fingerprints=[process.argv[1]];fs.writeFileSync(f,JSON.stringify(j))' "$FP"
+          (cd web && npm ci && npm run build)
+          CGO_ENABLED=0 go build -o test-out/den ./cmd/den
+          CGO_ENABLED=0 GOOS=windows go build -o test-out/den.exe ./cmd/den
+      - uses: actions/upload-artifact@v4
+        with: { name: test-controller, path: test-out }
+
+  linux:
+    needs: build
+    runs-on: ubuntu-latest
+    steps: &setup
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { name: apps, path: out }
+      - uses: actions/download-artifact@v4
+        with: { name: test-controller, path: out }
+      - run: npm ci
+        working-directory: apps/test
+      - name: Install the package and use it
+        if: runner.os == 'Linux'
+        run: |
+          chmod +x out/den
+          sudo apt-get install -y ./out/den-controller-linux-amd64.deb xvfb
+          test "$(den-controller -version)" = "$(cat apps/VERSION)"
+          xvfb-run -a node apps/test/desktop.mjs "$PWD/out/den" /usr/bin/den-controller "$(command -v google-chrome)" shots
+          # By itself, the app finds an installed browser.
+          xvfb-run -a sh -c 'den-controller & sleep 8; pgrep -af -- "--app=http://127.0.0.1"'
+      - name: Install the app and use it
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Start-Process out\DenController-Setup.exe -ArgumentList '/S' -Wait
+          $app = "$env:LOCALAPPDATA\Programs\Den Controller\Den Controller.exe"
+          $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Den Controller"
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DenController'
+          foreach ($p in $app, "$menu\Den Controller.lnk", $key) { if (!(Test-Path $p)) { throw "missing: $p" } }
+          $v = (Get-Item $app).VersionInfo.ProductVersion
+          if ($v -notlike "$((Get-Content apps\VERSION).Trim())*") { throw "wrong version: $v" }
+          $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          node apps\test\desktop.mjs "$PWD\out\den.exe" $app $edge shots
+          if ($LASTEXITCODE) { exit 1 }
+          # By itself, the app finds an installed browser.
+          Start-Process $app
+          Start-Sleep 10
+          $found = Get-CimInstance Win32_Process | Where-Object CommandLine -Like '*--app=http://127.0.0.1*'
+          if (!$found) { throw 'no browser window opened' }
+          $found[0].CommandLine
+          Get-Process 'Den Controller', msedge, chrome -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 2
+          Start-Process "$(Split-Path $app)\Uninstall.exe" -ArgumentList '/S' -Wait
+          Start-Sleep 5
+          foreach ($p in $app, $menu, $key) { if (Test-Path $p) { throw "left behind: $p" } }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "pictures-${{ runner.os }}", path: shots }
+
+  windows:
+    needs: build
+    runs-on: windows-latest
+    steps: *setup
+
+  android:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { name: test-controller, path: out }
+      - run: npm ci
+        working-directory: apps/test
+      - name: Let the emulator use the processor directly
+        run: |
+          chmod +x out/den
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: node apps/test/android.mjs "$PWD/out/den" "$PWD/out/test.apk" "$PWD/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures-Android, path: shots }
+
+  # Publishes a version once. If the signing key was added later, the Android app joins that release.
+  release:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [linux, windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apps, path: out }
+      - name: Sign the Android app
+        env:
+          KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+        run: |
+          mv out/unsigned.apk .
+          if [ -z "$KEY" ]; then
+            echo "::warning::No ANDROID_SIGNING_KEY secret, so this release has no Android app"
+            exit 0
+          fi
+          printf %s "$KEY" | base64 -d > key.p12
+          TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/36.* | tail -1)
+          "$TOOLS/zipalign" -P 16 -f 4 unsigned.apk aligned.apk
+          "$TOOLS/apksigner" sign --ks key.p12 --ks-pass pass:den-controller --out out/den-controller-android.apk aligned.apk
+          rm key.p12
+          # The controller has to vouch for this very key, or Chrome keeps its address bar.
+          GOT=$("$TOOLS/apksigner" verify --print-certs out/den-controller-android.apk | sed -n 's/.*SHA-256 digest: //p' | head -1)
+          WANT=$(jq -r '.[0].target.sha256_cert_fingerprints[0]' web/public/.well-known/assetlinks.json | tr -d : | tr A-F a-f)
+          test "$GOT" = "$WANT"
+      - name: Publish
+        run: |
+          TAG=apps-v$(cat apps/VERSION)
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            (cd out && sha256sum * > SHA256SUMS.txt)
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "Den Controller apps $(cat apps/VERSION)" --notes-file apps/RELEASE.md out/*
+          elif [ -f out/den-controller-android.apk ] && ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx den-controller-android.apk; then
+            gh release upload "$TAG" out/den-controller-android.apk
+          else
+            echo "::notice::$TAG is already out. Raise apps/VERSION to publish these changes."
+          fi

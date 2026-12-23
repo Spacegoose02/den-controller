@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Den Controller</string>
+    <string name="address_label">Your controller\'s address</string>
+    <string name="address_hint" translatable="false">https://den.example.com</string>
+    <string name="address_help">Use the address you open in your browser. Passkeys work only at the name you set them up with, not at an IP address.</string>
+    <string name="connect">Connect</string>
+    <string name="anyway">Open anyway</string>
+    <string name="change_address">Change address</string>
+    <string name="checking">Checking…</string>
+    <string name="invalid">That isn\'t an https address. It should look like https://den.example.com.</string>
+    <string name="offline">The controller can\'t be reached. Check the address, and that this phone is on your home network or VPN.</string>
+    <string name="cert">This phone doesn\'t trust the certificate at that address, so passkeys won\'t work there. If the controller made its own certificate, you can open it anyway and accept your browser\'s warning.</string>
+    <string name="refused">Something in front of the controller refused this phone. Check your reverse proxy\'s access list.</string>
+    <string name="name">The controller doesn\'t answer to this name. Use the address in its DEN_URL setting.</string>
+    <string name="other">Something answered there, but it isn\'t Den Controller over https. Check the address and the port.</string>
+</resources>

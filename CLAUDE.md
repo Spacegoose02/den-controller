@@ -19,6 +19,9 @@
   `themes.css` or `themes.json` by hand. `--bg-image` can hold several layers, so set it with `background-image`, not
   the `background` shorthand.
 - The interface pairs every status color with an icon and a word.
+- The apps (`cmd/den-app`, `apps/android`) open the installed browser and never a web view, because passkeys don't work
+  in one. Changes to them ship only when `apps/VERSION` goes up. `web/public/.well-known/assetlinks.json` holds the
+  fingerprint of the Android signing key: never change it without a new key.
 
 ## Adding a feature without editing shared files
 

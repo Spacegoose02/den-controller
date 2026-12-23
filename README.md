@@ -11,7 +11,7 @@ can also start, stop and restart what runs there.
 - Sign-in with a passkey, or with a password plus an authenticator app
 - Credentials stored encrypted, and an activity log that shows tampering
 - 58 themes: nuclear, retro, cyberpunk, modern and more
-- Installs to a phone's home screen
+- Apps for Windows, Linux and Android, or install it from the browser
 
 ## Install
 
@@ -68,6 +68,23 @@ chown -R 99:100 /mnt/user/appdata/den-controller
 The container stops with an explanation if it can't write to them.
 
 A controller hosted on Unraid goes offline when the array stops, because Docker stops with it.
+
+## Apps
+
+[Download the app](https://github.com/Spacegoose02/den-controller/releases/latest) for Windows, Linux or Android. It asks
+for the controller's address once, and then opens it in a window of its own.
+
+The apps use the Chrome, Edge or similar browser that is already installed, so the passkeys you have there keep working.
+A separate web view wouldn't do: on Linux those have no passkeys at all, and on Android they only work at addresses that
+Google can reach.
+
+- **Windows** warns about the installer, because it isn't signed. Choose **More info**, then **Run anyway**.
+- **Linux** has `.deb`, `.rpm` and `.tar.gz` files, for `amd64` and `arm64`. With only Firefox, the controller opens in a
+  normal tab.
+- **Android** drops the browser's address bar once Chrome has read `/.well-known/assetlinks.json` from the controller.
+  If a proxy in front of it asks for a sign-in first, let that path through.
+- To use another address, hold the app's icon on Android, right-click it on Linux, or open **Change the controller's
+  address** in the Windows start menu.
 
 ## Updates
 
@@ -130,4 +147,5 @@ DEN_DATA=./data DEN_KEYS=./keys DEN_HTTP=1 DEN_URL=http://localhost:8420 go run 
 - `internal/auth`, `internal/vault`, `internal/audit`: sign-in, encrypted credentials, activity log
 - `internal/sshx`: the SSH client. It connects only to a server whose host key the caller already trusts
 - `internal/api`: every route, with the level of sign-in it needs
+- `cmd/den-app`, `apps`: the Windows, Linux and Android apps. Raise `apps/VERSION` to release them
 - `web/src`: the web app. All colors, fonts and shapes come from `web/src/themes`
