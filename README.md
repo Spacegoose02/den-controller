@@ -3,8 +3,8 @@
 One control panel for a home lab: servers, containers, virtual machines and storage, on a desktop or a phone.
 
 It watches Unraid, Proxmox VE and Procyon servers and Technitium DNS with read-only credentials, and AdGuard Home with
-none. If you turn on controls for a system, it can also start, stop and restart what runs there, or change its DNS names
-and blocking.
+none. If you turn on controls for a system, it can also start, stop, restart and update what runs there, or change its
+DNS names and blocking.
 
 - Status, load, containers, virtual machines, disks and problems for every server on one page
 - Every available update in one place: servers, packages, containers, apps and plugins
@@ -75,8 +75,7 @@ A controller hosted on Unraid goes offline when the array stops, because Docker 
 
 ## Updates
 
-The Updates page lists what has a newer version. It looks every hour with the read-only credentials, and never installs
-anything. Each system reports what it knows, and the page says what a system couldn't tell:
+The Updates page lists what has a newer version. It looks every hour with the read-only credentials. Each system reports what it knows, and the page says what a system couldn't tell:
 
 | System | What it shows | Good to know |
 |---|---|---|
@@ -88,6 +87,18 @@ anything. Each system reports what it knows, and the page says what a system cou
 
 For Unraid itself, the controller asks Unraid's release server (`releases.unraid.net`) and sends only the installed
 version.
+
+With [controls](#controls) on, you can install some of them from the same page. It asks first, and updates on the same
+system go one after another:
+
+| What | How it's installed | If it goes wrong |
+|---|---|---|
+| Procyon apps | Procyon's own updater. The token needs the access "Start, stop and update", in Procyon releases after v0.6.2 | Procyon goes back to the old version by itself |
+| Unraid containers | The same script as the button on Unraid's Docker page | The page says so. Going back is up to you, so keep backups |
+
+Everything else opens on the system itself: Unraid and Procyon releases, server and Proxmox packages, and plugins. Those
+can need a restart or change the whole server, and no narrow credential covers them. The controller doesn't update its
+own container either.
 
 ## Logs
 
@@ -110,7 +121,7 @@ the read-only one, and the controller refuses one that can do much more than it 
 
 | System | What the control credential may do |
 |---|---|
-| Procyon | A token with the access "Start and stop" |
+| Procyon | A token with the access "Start, stop and update", or "Start and stop" to leave out updates |
 | Unraid | An API key with the Viewer role, plus Update for Docker and VMs, and for Array if it may start and stop the array. Unraid has nothing narrower |
 | Proxmox VE | An API token with `VM.PowerMgmt` and `VM.Audit` only |
 | Technitium DNS | A token whose user may change Allowed, Blocked, Cache, the zones you choose and, for pausing, Settings |

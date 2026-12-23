@@ -625,6 +625,24 @@ func TestOrder(t *testing.T) {
 	if p, _ := v.plan(Array, r.ids["Tower"], nil); !has(p.Warnings, "1 running game server on Games") || p.Steps[1].System == "g" {
 		t.Errorf("plan %+v", p)
 	}
+	// An update that is still going holds a shutdown back. A failed one doesn't.
+	tower := slices.IndexFunc(v.systems, func(s systems.System) bool { return s.Name == "Tower" })
+	v.systems[tower].Jobs = []systems.Job{{Name: "web", Action: plugin.Install, Error: "no"}}
+	if p, _ := v.plan(Array, r.ids["Tower"], nil); has(p.Blockers, "being updated") {
+		t.Errorf("blockers %v", p.Blockers)
+	}
+	v.systems[tower].Jobs[0].Error = ""
+	if p, _ := v.plan(Array, r.ids["Tower"], nil); !has(p.Blockers, "web on Tower is being updated") {
+		t.Errorf("blockers %v", p.Blockers)
+	}
+	// A container that was updated while it was stopped has a new ID.
+	d := *v.systems[tower].Status.Data
+	d.Guests = []plugin.Guest{{ID: "container/new", Name: "web", Kind: "container", State: "stopped", Actions: []string{plugin.Start}}}
+	v.systems[tower].Status.Data = &d
+	last := &Run{Stopped: []Ref{{System: r.ids["Tower"], ID: "container/web", Name: "web", Kind: "container"}}}
+	if p, _ := v.plan(Back, "", last); len(p.Steps) != 2 || p.Steps[1].Guests[0].ID != "container/new" {
+		t.Errorf("plan %+v", p)
+	}
 	// Nobody knows where the controller is.
 	v.set.Host = ""
 	for i := range v.targets {

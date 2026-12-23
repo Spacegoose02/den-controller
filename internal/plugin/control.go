@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -11,6 +12,7 @@ const (
 	Start   = "start"
 	Stop    = "stop" // for a VM, a clean shutdown
 	Restart = "restart"
+	Install = "update" // move to the newest version, see Control.Install
 )
 
 // Control describes how a kind of system starts and stops its guests. It uses
@@ -28,6 +30,13 @@ type Control struct {
 	Act func(ctx context.Context, c *Client, id, action string) error `json:"-"`
 	// Array is nil when the system has no array that can be stopped by itself.
 	Array *ArrayControl `json:"-"`
+	// Install updates the thing with this Update.ID and waits for the result.
+	// Installs lists the kinds of Update it takes. Leave out whatever the
+	// system can't undo or needs more than a control credential for.
+	Install  func(ctx context.Context, c *Client, id string) error `json:"-"`
+	Installs []string                                              `json:"-"`
+	// InstallNote says what happens when an update goes wrong.
+	InstallNote string `json:"-"`
 }
 
 // ArrayControl starts and stops a storage array.
@@ -56,6 +65,12 @@ func can(name string, actions ...string) []string {
 		return nil
 	}
 	return actions
+}
+
+// CanInstall reports whether an update can be installed from here. The
+// controller doesn't update itself, because it couldn't report the result.
+func (c *Control) CanInstall(u Update) bool {
+	return c != nil && c.Install != nil && slices.Contains(c.Installs, u.Kind) && !strings.EqualFold(u.Name, Self)
 }
 
 // short cuts a system's own error text to something that fits on the page.

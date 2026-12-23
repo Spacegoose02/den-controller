@@ -15,17 +15,21 @@ import (
 // Job is an action that is running, or that failed a short while ago.
 type Job struct {
 	Guest  string `json:"guest"` // its ID
+	Name   string `json:"name"`
 	Action string `json:"action"`
 	Error  string `json:"error,omitempty"`
-	ended  time.Time
+	// Waiting is set while another update on the same system goes first.
+	Waiting bool `json:"waiting,omitempty"`
+	ended   time.Time
 }
 
 // Times are variables so that tests don't have to wait.
 var (
-	actFor    = 5 * time.Minute  // the longest an action may take
-	settleFor = 90 * time.Second // then how long the new state may take to show
-	settleGap = 3 * time.Second
-	keepError = 10 * time.Minute
+	actFor     = 5 * time.Minute  // the longest an action may take
+	installFor = 25 * time.Minute // images can be large
+	settleFor  = 90 * time.Second // then how long the new state may take to show
+	settleGap  = 3 * time.Second
+	keepError  = 10 * time.Minute
 )
 
 // SetControl stores the credential that may start and stop this system's
@@ -111,10 +115,13 @@ func (m *Manager) listed(id, guest, action string) (System, plugin.Guest, error)
 	}
 	// Only what the system itself listed, in a state where it makes sense.
 	at := slices.IndexFunc(s.Status.Data.Guests, func(x plugin.Guest) bool { return x.ID == guest })
+	if action == plugin.Install && !m.installable(s, guest) {
+		return s, g, InputError{errors.New("there is no update to install here any more")}
+	}
 	if at < 0 {
 		return s, g, InputError{errors.New("this isn't on the system any more")}
 	}
-	if g = s.Status.Data.Guests[at]; !slices.Contains(g.Actions, action) {
+	if g = s.Status.Data.Guests[at]; action != plugin.Install && !slices.Contains(g.Actions, action) {
 		return s, g, InputError{fmt.Errorf("%s can't do that right now", g.Name)}
 	}
 	return s, g, nil
@@ -134,31 +141,89 @@ func (m *Manager) launch(k plugin.Kind, s System, c *plugin.Client, g plugin.Gue
 	if m.jobs[id] == nil {
 		m.jobs[id] = map[string]*Job{}
 	}
-	j := &Job{Guest: guest, Action: action}
+	j := &Job{Guest: guest, Name: g.Name, Action: action, Waiting: action == plugin.Install}
 	m.jobs[id][guest] = j
 	m.wait.Add(1)
 	go func() {
 		defer m.wait.Done()
-		err := m.act(k, s, c, guest, action)
+		var err error
+		if action == plugin.Install {
+			err = m.install(k, s, c, g, j)
+		} else {
+			err = m.act(k, s, c, g, action)
+		}
 		done(err)
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		j.ended = time.Now()
+		r := m.live[id]
+		if action == plugin.Install && r != nil {
+			r.askUpdates()
+		}
 		if err != nil {
 			j.Error = err.Error()
-		} else if m.jobs[id][guest] == j {
+			return
+		}
+		if action == plugin.Install && r != nil {
+			// Built anew, because a reader may hold the old list.
+			var left []plugin.Update
+			for _, u := range r.updates.Items {
+				if u.ID != guest {
+					left = append(left, u)
+				}
+			}
+			r.updates.Items = left
+		}
+		if m.jobs[id][guest] == j {
 			delete(m.jobs[id], guest)
 		}
 	}()
 	return nil
 }
 
-func (m *Manager) act(k plugin.Kind, s System, c *plugin.Client, guest, action string) error {
-	ctx, cancel := context.WithTimeout(m.root, actFor)
+// installable reports whether the last look for updates found one for this
+// guest that can be installed from here.
+func (m *Manager) installable(s System, guest string) bool {
+	k, _ := kind(s.Kind)
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	r := m.live[s.ID]
+	return r != nil && slices.ContainsFunc(r.updates.Items, func(u plugin.Update) bool { return u.ID == guest && k.Control.CanInstall(u) })
+}
+
+// install updates one guest. Updates on the same system take turns, because
+// each one downloads a lot and may restart something the next one needs.
+func (m *Manager) install(k plugin.Kind, s System, c *plugin.Client, g plugin.Guest, j *Job) error {
+	m.mu.Lock()
+	turn := m.turns[s.ID]
+	if turn == nil {
+		turn = make(chan struct{}, 1)
+		m.turns[s.ID] = turn
+	}
+	m.mu.Unlock()
+	select {
+	case turn <- struct{}{}:
+	case <-m.root.Done():
+		return errors.New("the controller was stopped before this update began")
+	}
+	defer func() { <-turn }()
+	m.mu.Lock()
+	j.Waiting = false
+	m.mu.Unlock()
+	return m.do(s, c, g, plugin.Install, installFor, func(ctx context.Context) error { return k.Control.Install(ctx, c, g.ID) })
+}
+
+func (m *Manager) act(k plugin.Kind, s System, c *plugin.Client, g plugin.Guest, action string) error {
+	return m.do(s, c, g, action, actFor, func(ctx context.Context) error { return k.Control.Act(ctx, c, g.ID, action) })
+}
+
+// do runs an action, then waits until the guest's state shows the result.
+func (m *Manager) do(s System, c *plugin.Client, g plugin.Guest, action string, limit time.Duration, f func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(m.root, limit)
 	defer cancel()
-	c.HTTP.Timeout = actFor
+	c.HTTP.Timeout = limit
 	defer c.HTTP.CloseIdleConnections()
-	err := k.Control.Act(ctx, c, guest, action)
+	err := f(ctx)
 	switch {
 	case m.root.Err() != nil:
 		return errors.New("the controller was stopped before it heard the result")
@@ -167,11 +232,16 @@ func (m *Manager) act(k plugin.Kind, s System, c *plugin.Client, guest, action s
 	case err != nil:
 		return err
 	}
+	if action == plugin.Install && g.State == "stopped" {
+		_ = m.Refresh(s.ID)
+		return nil // it stays stopped, as it was
+	}
 	// Many systems answer before the guest has really stopped or started, so
 	// look until its state shows it.
 	for end := time.Now().Add(settleFor); time.Now().Before(end); {
-		switch state, seen := m.look(s.ID, guest); {
+		switch state, seen := m.look(s.ID, g, action); {
 		case !seen:
+		case state == "" && action == plugin.Install: // not back yet
 		case state == "": // it is gone, for example a container that removes itself
 			return nil
 		case action == plugin.Stop && state == "stopped", action != plugin.Stop && state != "stopped":
@@ -186,18 +256,22 @@ func (m *Manager) act(k plugin.Kind, s System, c *plugin.Client, guest, action s
 	if action == plugin.Stop {
 		return errors.New("the system accepted this, but it hasn't stopped yet")
 	}
+	if action == plugin.Install {
+		return errors.New("the new version is installed, but it isn't running")
+	}
 	return errors.New("the system accepted this, but it isn't running")
 }
 
 // look checks the system again and returns the guest's new state. seen is
 // false when there was no fresh answer.
-func (m *Manager) look(id, guest string) (state string, seen bool) {
+func (m *Manager) look(id string, want plugin.Guest, action string) (state string, seen bool) {
 	st, ok := m.fresh(id)
 	if !ok {
 		return "", false
 	}
 	for _, g := range st.Data.Guests {
-		if g.ID == guest {
+		// An updated container has a new ID.
+		if g.ID == want.ID || action == plugin.Install && g.Kind == want.Kind && g.Name == want.Name {
 			return g.State, true
 		}
 	}

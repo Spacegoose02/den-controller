@@ -23,15 +23,21 @@ var Unraid = Kind{
 	},
 	Fields: []Field{{Name: "key", Label: "API key", Secret: true}},
 	Control: &Control{
+		Does: "start, stop, restart and update things",
 		Setup: []string{
 			"In Unraid, open Settings → Management Access → API Keys and create a second key.",
 			"Give it the Viewer role. Under permissions, add only Update for Docker and for VMs. Add Update for Array too if the controller may start and stop the array.",
-			"Unraid can't limit a key further, so this one could also pause or update containers, or start a parity check. The controller never does.",
+			"Unraid can't limit a key further, so this one could also pause containers, or start a parity check. The controller never does.",
 		},
 		Fields: []Field{{Name: "key", Label: "API key", Secret: true}},
 		Check:  unraidCheck,
 		Act:    unraidAct,
 		Array:  &ArrayControl{Check: unraidArrayCheck, Act: unraidArray},
+
+		Install:  unraidInstall,
+		Installs: []string{"container"},
+
+		InstallNote: "Unraid can't go back to the old version by itself, so have a backup of anything important.",
 	},
 	Server:   true,
 	ReadOnly: unraidReadOnly,
@@ -196,6 +202,78 @@ func unraidArray(ctx context.Context, c *Client, action string) error {
 	}
 	// Stopping can take longer than Unraid's web server waits for its own API.
 	return fmt.Errorf("%w (%v)", ErrUnsure, err)
+}
+
+// How long to look for the new container after Unraid's answer was lost, for
+// example because a download outlasted a proxy's patience.
+var unraidLook, unraidGap = 15 * time.Minute, 5 * time.Second
+
+// unraidInstall updates a container the way Unraid's own Docker page does.
+func unraidInstall(ctx context.Context, c *Client, id string) error {
+	kind, id, _ := strings.Cut(id, "/")
+	if kind != "container" || id == "" {
+		return errors.New("unknown container")
+	}
+	list := func() (map[string]string, error) { // IDs by name
+		var r struct {
+			Docker struct {
+				Containers []struct {
+					ID    string
+					Names []string
+				}
+			}
+		}
+		if err := unraidQuery(ctx, c, `{docker{containers{id names}}}`, &r); err != nil {
+			return nil, err
+		}
+		out := map[string]string{}
+		for _, x := range r.Docker.Containers {
+			if len(x.Names) > 0 {
+				out[x.Names[0]] = x.ID
+			}
+		}
+		return out, nil
+	}
+	have, err := list()
+	if err != nil {
+		return err
+	}
+	name := ""
+	for n, x := range have {
+		if x == id {
+			name = n
+		}
+	}
+	if name == "" {
+		return errors.New("this container isn't there any more. Check for updates again")
+	}
+	var r struct {
+		Docker struct{ UpdateContainer struct{ ID string } }
+	}
+	err = unraidCall(ctx, c, "mutation($id:PrefixedID!){docker{updateContainer(id:$id){id}}}", map[string]any{"id": id}, &r)
+	switch {
+	case err == nil && r.Docker.UpdateContainer.ID != id:
+		return nil
+	case err == nil:
+		// Unraid's script reports success even when a download fails, but an
+		// update always makes a new container.
+		return errors.New("Unraid kept the old container, so the update wasn't installed. Try it on Unraid's Docker page to see why")
+	case strings.Contains(err.Error(), "Cannot query field"):
+		return errors.New("this version of Unraid can't update containers from outside. Update Unraid first")
+	case errors.Is(err, ErrAuth) || strings.HasPrefix(err.Error(), "Unraid said"):
+		return err
+	}
+	for end := time.Now().Add(unraidLook); time.Now().Before(end); {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(unraidGap):
+		}
+		if now, e := list(); e == nil && now[name] != "" && now[name] != id {
+			return nil
+		}
+	}
+	return fmt.Errorf("the controller lost track of this update (%w). Look at it on Unraid's Docker page", err)
 }
 
 func unraidReadOnly(ctx context.Context, c *Client) error {

@@ -154,6 +154,10 @@ func (v *view) stop(p *Plan, list []*Target) {
 			p.block("%s is still being checked. Try again in a moment", t.Name)
 			continue
 		}
+		// Cutting one off could leave a container without its new or old version.
+		if i := slices.IndexFunc(s.Jobs, func(j systems.Job) bool { return j.Action == plugin.Install && j.Error == "" }); i >= 0 {
+			p.block("%s on %s is being updated. Wait until that is done", s.Jobs[i].Name, t.Name)
+		}
 		if t.State == "down" {
 			if p.Kind == All {
 				p.warn("%s can't be reached, so it is left out. It may already be off", t.Name)
@@ -317,6 +321,11 @@ func (v *view) back(p *Plan, only *Target, last *Run) {
 		for _, g := range by[id] {
 			// While the array is stopped, the system lists no containers at all.
 			i := slices.IndexFunc(s.Status.Data.Guests, func(x plugin.Guest) bool { return x.ID == g.ID })
+			if i < 0 { // an update gives a container a new ID
+				if i = slices.IndexFunc(s.Status.Data.Guests, func(x plugin.Guest) bool { return x.Kind == g.Kind && x.Name == g.Name }); i >= 0 {
+					g.ID = s.Status.Data.Guests[i].ID
+				}
+			}
 			if i < 0 && !array || i >= 0 && s.Status.Data.Guests[i].State != "stopped" {
 				continue
 			}

@@ -93,6 +93,7 @@ type Manager struct {
 	mu    sync.RWMutex
 	live  map[string]*running
 	jobs  map[string]map[string]*Job // by system, then guest
+	turns map[string]chan struct{}   // by system, held by the update that is running
 	wait  sync.WaitGroup
 	root  context.Context
 }
@@ -108,7 +109,7 @@ type running struct {
 }
 
 func New(ctx context.Context, db *sql.DB, v *vault.Vault) (*Manager, error) {
-	m := &Manager{db: db, vault: v, live: map[string]*running{}, jobs: map[string]map[string]*Job{}, root: ctx}
+	m := &Manager{db: db, vault: v, live: map[string]*running{}, jobs: map[string]map[string]*Job{}, turns: map[string]chan struct{}{}, root: ctx}
 	list, err := m.load("")
 	if err != nil {
 		return nil, err
@@ -379,6 +380,7 @@ func (m *Manager) Remove(id string) error {
 		delete(m.live, id)
 	}
 	delete(m.jobs, id)
+	delete(m.turns, id)
 	return nil
 }
 
