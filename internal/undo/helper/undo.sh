@@ -14,6 +14,7 @@ RELOAD=${DEN_UNDO_RELOAD:-/usr/local/etc/rc.reload_all}
 REBOOT=${DEN_UNDO_REBOOT:-/usr/local/etc/rc.reboot}
 FAILED=${DEN_UNDO_FAILED:-/tmp/rules.debug.error} # OPNsense leaves this when the firewall refused its rules
 BOOTING=${DEN_UNDO_BOOTING:-/var/run/booting}
+PENDING=${DEN_UNDO_PENDING:-/var/lib/php/tmp/interfaces.todo} # interface changes that wait for Apply in OPNsense
 HERE=$(cd "$(dirname "$0")" && pwd)
 SAVED=$DIR/config.xml
 OPEN=$DIR/open     # the id of the change that is open; its presence means "take it back"
@@ -56,6 +57,8 @@ restore() { # id result
 		booting || break
 		sleep 5
 	done
+	timeout 90 php "$HERE/network.php" "$SAVED" >"$DIR/network.log" 2>&1 || log "Interfaces may need a restart after change $1"
+	rm -f "$PENDING"
 	# OPNsense's own way keeps its history and tells its services. A plain copy
 	# is for settings so broken that OPNsense can't load them.
 	php "$HERE/restore.php" "$SAVED" >/dev/null 2>&1 || cp "$SAVED" "$CONFIG"
@@ -82,6 +85,8 @@ start)
 	trap 'rmdir "$DIR/starting"' EXIT
 	! booting || fail "The firewall is still starting up, so try again in a minute"
 	[ -z "$(cat "$OPEN" 2>/dev/null)" ] || fail "Another change is still open"
+	# Taking back the change would drop these.
+	[ ! -s "$PENDING" ] || fail "Interface changes are waiting in OPNsense: press Apply there first"
 	valid "$CONFIG" || fail "The firewall's settings can't be read"
 	rm -rf "$DIR/closing"
 	cp "$CONFIG" "$SAVED" && cmp -s "$CONFIG" "$SAVED" && flush "$SAVED" && store "$SAVED.sum" "$(sum "$SAVED")" || fail "The settings couldn't be saved"
@@ -132,6 +137,7 @@ boot)
 	# Nothing has read the settings yet, and OPNsense's tools aren't ready.
 	rm -rf "$DIR/starting" "$DIR/closing" "$LEFT" "$PID"
 	[ -n "$now" ] || exit 0
+	rm -f "$PENDING"
 	if intact; then cp "$SAVED" "$CONFIG" && flush "$CONFIG" && finish "$now" restarted; else finish "$now" damaged; fi
 	;;
 status)
@@ -141,12 +147,15 @@ status)
 	valid "$CONFIG" && [ -x "$RELOAD" ] && [ -f "$HERE/restore.php" ] && ready=true
 	loaded=true
 	[ ! -e "$FAILED" ] || loaded=false
+	pending=false
+	[ ! -s "$PENDING" ] || pending=true
+	system=$(opnsense-version -v 2>/dev/null | tr -cd '0-9A-Za-z._-')
 	# After a power cut, files that weren't flushed can be empty.
 	left=$(cat "$LEFT" 2>/dev/null)
 	case "$left" in ''|*[!0-9]*) left=0 ;; esac
 	set -- $(cat "$LAST" 2>/dev/null)
 	case "$3" in ''|*[!0-9]*) set -- "" "" 0 ;; esac
-	reply "\"status\":\"ok\",\"version\":2,\"ready\":$ready,\"loaded\":$loaded,\"open\":$open,\"id\":\"$now\",\"left\":$left,\"last\":{\"id\":\"$1\",\"result\":\"$2\",\"at\":$3}"
+	reply "\"status\":\"ok\",\"version\":3,\"system\":\"$system\",\"pending\":$pending,\"ready\":$ready,\"loaded\":$loaded,\"open\":$open,\"id\":\"$now\",\"left\":$left,\"last\":{\"id\":\"$1\",\"result\":\"$2\",\"at\":$3}"
 	;;
 *) fail "Unknown command" ;;
 esac

@@ -1,14 +1,15 @@
 import { useState, type FormEvent } from 'react'
 import type { System } from '../api'
 import type { Section } from '../extend'
+import { Networks, type Network, type NetworkChange } from '../Networks'
 import { LastTrial, OpenTrial, useTrial, type Trial } from '../Trial'
 import { Button, Card, Dialog, Field, Note, Tag } from '../ui'
 import './Firewall.css'
 
 type List = { id: string; name: string; about: string; off?: boolean; nets: boolean; items: string[] }
 type Rule = { id: string; on: boolean; action: string; where: string; name: string; what: string }
-type View = Trial & { lists: List[]; rules: Rule[] | null; forwards: Rule[] | null; notes: string[] }
-type Change = { do: 'add' | 'remove'; list: string; address: string } | { do: 'on' | 'off'; rule: string } | { do: 'on' | 'off'; forward: string }
+type View = Trial & { lists: List[]; rules: Rule[] | null; forwards: Rule[] | null; networks: Network[] | null; parents: string[] | null; notes: string[] }
+type Change = { do: 'add' | 'remove'; list: string; address: string } | { do: 'on' | 'off'; rule: string } | { do: 'on' | 'off'; forward: string } | NetworkChange
 
 export const section: Section = { order: 35, shows: s => s.control && s.kind === 'opnsense', Component: Firewall }
 
@@ -19,7 +20,7 @@ function Firewall({ s }: { s: System }) {
   const [ask, setAsk] = useState<{ change: Change; title: string; text: string; button: string }>()
   const [last, setLast] = useState('') // the list of the last attempt, which shows its error
   const send = async (change: Change) => {
-    setLast('list' in change ? change.list : 'rule' in change ? 'rules' : 'forwards')
+    setLast('list' in change ? change.list : 'rule' in change ? 'rules' : 'forward' in change ? 'forwards' : 'networks')
     const ok = await post(change)
     if (ok) setAsk(undefined)
     return ok
@@ -27,8 +28,8 @@ function Firewall({ s }: { s: System }) {
 
   if (!v) {
     return (
-      <Card title="Rules, port forwards and address lists">
-        <p>Turn rules and port forwards on and off, and change the address lists that they use. This opens with your vault passphrase.</p>
+      <Card title="Rules, address lists and VLANs">
+        <p>Turn rules and port forwards on and off, change the address lists that they use, and add or change interfaces and VLANs. This opens with your vault passphrase.</p>
         {error && <Note tone="bad">{error}</Note>}
         <Button look="main" icon="key" disabled={busy} onClick={() => { setLast(''); void open() }}>{busy ? 'Opening…' : 'Open'}</Button>
       </Card>
@@ -70,6 +71,10 @@ function Firewall({ s }: { s: System }) {
               button: r.on ? 'Turn off' : 'Turn on', change: { do: r.on ? 'off' : 'on', forward: r.id },
             })
           }} />
+      )}
+      {v.networks && (
+        <Networks list={v.networks} parents={v.parents ?? []} locked={locked} busy={busy} doing={last === 'networks' ? doing : ''} error={last === 'networks' && !ask ? error : ''}
+          clear={clear} send={send} ask={a => { clear(); setAsk(a) }} />
       )}
       {v.lists.map(l => (
         <OneList key={l.id} l={l} locked={locked} doing={last === l.id ? doing : ''} error={last === l.id && !ask ? error : ''} send={send}

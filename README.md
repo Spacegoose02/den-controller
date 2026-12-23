@@ -174,6 +174,12 @@ puts a small helper on the firewall, and every change goes like this:
 
 An undo puts back all of the firewall's settings. If somebody changes something else in OPNsense during those 90 seconds,
 that is undone too. A change also puts to use whatever somebody saved in OPNsense before without pressing **Apply**.
+Interface changes are the exception: while some are waiting there, the controller changes nothing.
+
+If you allow it, the page can also add a VLAN with its own address, change the address of an interface, turn an interface
+on and off, and remove a VLAN. This needs OPNsense 26.7.10 or newer. A new VLAN has no rules and no DHCP yet, so set those
+up in OPNsense. Interfaces that get their address from outside, such as most WAN connections, can only be changed there.
+Undoing a change to interfaces reloads all of them, so connections can drop for some seconds.
 
 The helper is in [`internal/undo/helper`](internal/undo/helper). To take it off the firewall, run
 `sh /usr/local/opnsense/scripts/den/install.sh remove` there as root. A fresh installation of OPNsense doesn't have it, so
@@ -256,7 +262,7 @@ the read-only one, and the controller refuses one that can do much more than it 
 | Procyon | A token with the access "Start, stop and update", or "Start and stop" to leave out updates |
 | Unraid | An API key with the Viewer role, plus Update for Docker and VMs, and for Array if it may start and stop the array. Unraid has nothing narrower |
 | Proxmox VE | An API token with `VM.PowerMgmt` and `VM.Audit` only |
-| OPNsense | An API key of a second user with **Den Controller: Undo** and **Firewall: Alias: Edit**. To also turn rules on and off it needs **Firewall: Rules**, and for port forwards **Firewall: NAT: Destination NAT**. These could write new ones too, because OPNsense has nothing narrower, but the controller doesn't do that. See [Changing OPNsense](#changing-opnsense) |
+| OPNsense | An API key of a second user with **Den Controller: Undo** and **Firewall: Alias: Edit**. To also turn rules on and off it needs **Firewall: Rules**, and for port forwards **Firewall: NAT: Destination NAT**. For interfaces it needs both **Interfaces: VLAN** and **Interfaces: Assign network ports**. These allow more than the controller does, such as writing new rules, because OPNsense has nothing narrower. See [Changing OPNsense](#changing-opnsense) |
 | Ringtail | An API token that can control servers, best from a separate account with Operate access. It could also send console commands and make backups, because Ringtail has nothing narrower, but the controller doesn't do that |
 | OpenWrt | A login that can use only the undo helper, which changes VLANs and nothing else. The commands that make it are on the page. See [Changing OpenWrt switch ports](#changing-openwrt-switch-ports) |
 | Printers | No credential, only a name to show the printer. Cancel jobs, and on printers that support it, pause, resume, and blink or beep |

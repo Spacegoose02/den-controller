@@ -23,13 +23,14 @@ func init() {
 }
 
 var opnChanges = Control{
-	Does: "add and remove addresses in the firewall's lists, and turn its rules and port forwards on and off",
+	Does: "add and remove addresses in the firewall's lists, turn its rules and port forwards on and off, and add and change interfaces and VLANs",
 	Setup: []string{
 		"Sign in to OPNsense as root, over SSH or at its console, and choose 8 for a shell. Paste the commands below. They put a small helper on the firewall that takes back a change when nobody keeps it in time. The last lines say whether it worked. If nothing happens, press Ctrl+C and paste them again.",
 		"In OPNsense, open System → Access → Users and add a second user such as den-control, with a scrambled password. Don't put it in the admins group, and leave the read-only user as it is.",
 		"Under Privileges, choose only these two: Den Controller: Undo, and Firewall: Alias: Edit. Save.",
 		"Optional: to also turn rules on and off, add Firewall: Rules. OPNsense has nothing narrower, so whoever has this key can also write new rules.",
 		"Optional: to also turn port forwards on and off, add Firewall: NAT: Destination NAT. The same goes for it.",
+		"Optional: to also add VLANs and change interfaces, add both Interfaces: VLAN and Interfaces: Assign network ports. This needs OPNsense " + opnNetworksSince + " or newer.",
 		"Press the ticket icon next to the user to create an API key, and enter it here.",
 	},
 	Script: undo.Commands(),
@@ -81,10 +82,12 @@ const (
 	opnAliases = "/ui/firewall/alias"
 	opnRules   = "/ui/firewall/filter"
 	opnNAT     = "/ui/firewall/d_nat"
+	opnVLANs   = "/ui/interfaces/vlan"
+	opnAssign  = "/ui/interfaces/assignment"
 )
 
 // opnControl accepts a user that can use the undo helper, edit aliases and maybe
-// rules and port forwards, and open nothing else.
+// rules, port forwards, interfaces and VLANs, and open nothing else.
 func opnControl(ctx context.Context, c *Client) error {
 	pages, err := opnPages(ctx, c)
 	if err != nil {
@@ -98,7 +101,7 @@ func opnControl(ctx context.Context, c *Client) error {
 			logout = true
 		case p.url == opnAliases, strings.HasPrefix(p.url, opnAliases+"/"):
 			aliases = true
-		case p.url != opnRules && p.url != opnNAT && !slices.Contains(opnLook, p.url):
+		case !slices.Contains([]string{opnRules, opnNAT, opnVLANs, opnAssign}, p.url) && !slices.Contains(opnLook, p.url):
 			extra = append(extra, p.name)
 		}
 	}
@@ -134,6 +137,8 @@ func opnControl(ctx context.Context, c *Client) error {
 type opnUndoState struct {
 	Status, Message string
 	Version         int
+	System          string // OPNsense's version, since version 3
+	Pending         bool   // whether interface changes wait for Apply, since version 3
 	Ready, Open     bool
 	Loaded          *bool // whether the firewall took its rules, since version 2
 	ID              string
@@ -159,6 +164,9 @@ func opnFirewall(ctx context.Context, c *Client) (*FirewallState, error) {
 		return nil, err
 	}
 	s := &FirewallState{Trial: Trial{Ready: h.Ready && h.Version >= 1}, Lists: []AddressList{}, Notes: []string{}}
+	if h.Pending && !h.Open {
+		s.Notes = append(s.Notes, "Interface changes are waiting in OPNsense, so nothing can be changed from here. Press Apply there first, under Interfaces → Assignments.")
+	}
 	if h.Open {
 		s.Open = &OpenChange{ID: h.ID, Left: h.Left}
 	}
@@ -188,7 +196,10 @@ func opnFirewall(ctx context.Context, c *Client) (*FirewallState, error) {
 	if err := opnReadRules(ctx, c, s); err != nil {
 		return nil, err
 	}
-	return s, opnReadForwards(ctx, c, s, h.Version)
+	if err := opnReadForwards(ctx, c, s, h.Version); err != nil {
+		return nil, err
+	}
+	return s, opnReadNetworks(ctx, c, s, h)
 }
 
 func opnReadRules(ctx context.Context, c *Client, s *FirewallState) error {
@@ -332,7 +343,11 @@ var (
 )
 
 func opnTry(ctx context.Context, c *Client, x *FirewallChange) error {
-	if id := cmp.Or(x.Forward, x.Rule, x.List); !opnUUID.MatchString(id) { // OPNsense would add a list with a new ID
+	if x.OfNetwork() {
+		if err := opnNetworkFit(c, x); err != nil {
+			return err
+		}
+	} else if id := cmp.Or(x.Forward, x.Rule, x.List); !opnUUID.MatchString(id) { // OPNsense would add a list with a new ID
 		return errors.New("this can't be changed from here")
 	}
 	if h, err := opnHelper(ctx, c); err != nil {
@@ -354,11 +369,14 @@ func opnTry(ctx context.Context, c *Client, x *FirewallChange) error {
 	if x.Forward != "" {
 		change = opnForward
 	}
+	if x.OfNetwork() {
+		change = opnNetwork
+	}
 	refused, err := change(ctx, c, *x)
 	if err == nil {
 		// OPNsense says OK even when the firewall refused the rules and kept the
 		// old ones. No answer means that we're cut off, which shows soon enough.
-		if h, e := opnHelper(ctx, c); e == nil && h.unloaded() {
+		if h, e := opnHelper(ctx, c); e == nil && (h.unloaded() || h.Pending) {
 			err = errUnused
 		}
 	}
@@ -376,21 +394,9 @@ func opnTry(ctx context.Context, c *Client, x *FirewallChange) error {
 
 // opnList changes a list. refused means that OPNsense left everything as it was.
 func opnList(ctx context.Context, c *Client, x FirewallChange) (refused bool, err error) {
-	var set struct {
-		Result      string
-		Validations json.RawMessage
-	}
 	body := map[string]any{"alias": map[string]string{"content": strings.Join(x.Items(), "\n")}}
-	if err := opnPost(ctx, c, "firewall/alias/setItem/"+x.List, body, &set); err != nil {
-		return false, err
-	}
-	if set.Result != "saved" {
-		var why map[string]any
-		_ = json.Unmarshal(set.Validations, &why)
-		for _, v := range why {
-			return true, fmt.Errorf("OPNsense refused the change: %s", short(fmt.Sprint(v)))
-		}
-		return true, errors.New("OPNsense refused the change")
+	if _, err := opnSave(ctx, c, "firewall/alias/setItem/"+x.List, body); err != nil {
+		return errors.As(err, new(opnRefusal)), err
 	}
 	var a struct{ Status string }
 	if err := opnPost(ctx, c, "firewall/alias/reconfigure", struct{}{}, &a); err != nil {

@@ -2,11 +2,12 @@
 """Proves the undo helper on a real OPNsense. Only for a fresh test firewall that is cut off from everything else.
 
 It runs on a computer with one network card in the firewall's LAN, called lan, and one in its WAN, called wan:
+  lab.py update             brings the firewall up to the newest OPNsense of its series, through this computer
   lab.py prepare            sets both sides up and installs the helper
   lab.py test [times]       runs every test
   lab.py paste [times]      finds out how a long paste survives root's terminal
 """
-import base64, hashlib, html.parser, http.cookiejar, json, os, re, select, shlex, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import base64, hashlib, html.parser, http.cookiejar, json, os, re, select, shlex, socket, socketserver, ssl, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 FW, OUTSIDE = "192.168.1.1", "192.0.2.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -104,6 +105,44 @@ def prepare():
     until(online, 60)
     print("status:", api("denundo/service/status"))
     print("inside to outside:", online())
+
+
+class Tunnel(socketserver.StreamRequestHandler):
+    """A web proxy that leads to OPNsense's packages and nowhere else."""
+
+    def handle(self):
+        want = self.rfile.readline().decode(errors="replace").split()
+        while self.rfile.readline().strip():
+            pass
+        if want[:2] != ["CONNECT", "pkg.opnsense.org:443"]:
+            self.wfile.write(b"HTTP/1.1 403 No\r\n\r\n")
+            return
+        with socket.create_connection(("pkg.opnsense.org", 443), 30) as out:
+            self.wfile.write(b"HTTP/1.1 200 OK\r\n\r\n")
+            ways = {self.connection: out, out: self.connection}
+            while True:
+                for s in select.select(list(ways), [], [], 120)[0] or [None]:
+                    b = s and s.recv(65536)
+                    if not b:
+                        return
+                    ways[s].sendall(b)
+
+
+def update():
+    socketserver.ThreadingTCPServer.allow_reuse_address = True
+    server = socketserver.ThreadingTCPServer((sh("ip -4 -o addr show dev lan").split()[3].split("/")[0], 3128), Tunnel)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    via = "env " + " ".join(f"{n}=http://192.168.1.50:3128" for n in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"))
+    print("before:", fw("opnsense-version").strip(), flush=True)
+    for part in ("-pt opnsense", "-bk"):
+        r = subprocess.run(["ssh", *SSH, "-o", "BatchMode=yes", "-o", "ServerAliveInterval=20", "root@" + FW, f"{via} opnsense-update {part}"], capture_output=True, text=True, timeout=1800)
+        print(f"opnsense-update {part}: {r.returncode}\n{(r.stdout + r.stderr)[-1500:]}", flush=True)
+    boot = fw("sysctl -n kern.boottime")
+    subprocess.run(["ssh", *SSH, "root@" + FW, "reboot"], capture_output=True, timeout=60)
+    until(lambda: up_ssh() and fw("sysctl -n kern.boottime", check=False) not in ("", boot), 900)
+    until(lambda: not booting(), 300)
+    print("after:", fw("opnsense-version; pkg check -d 2>&1 | tail -3").strip())
 
 
 def up_ssh():
@@ -417,6 +456,8 @@ def paste(times):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["prepare"]:
         prepare()
+    elif sys.argv[1:2] == ["update"]:
+        update()
     elif sys.argv[1:2] == ["test"]:
         test(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
     elif sys.argv[1:2] == ["paste"]:
