@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="background">#EEF5FA</color>
+    <color name="text">#0B2233</color>
+    <color name="soft">#47606F</color>
+    <color name="main">#00638F</color>
+    <color name="on_main">#FFFFFF</color>
+    <color name="bar">#041828</color>
+    <color name="icon_background">#04263F</color>
+</resources>
