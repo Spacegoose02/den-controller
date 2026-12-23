@@ -26,18 +26,20 @@ var Unraid = Kind{
 		Does: "start, stop, restart and update things",
 		Setup: []string{
 			"In Unraid, open Settings → Management Access → API Keys and create a second key.",
-			"Give it the Viewer role. Under permissions, add only Update for Docker and for VMs.",
-			"Unraid can't limit a key further, so this one could also pause containers. The controller never does.",
+			"Give it the Viewer role. Under permissions, add only Update for Docker and for VMs. Add Update for Array too if the controller may start and stop the array.",
+			"Unraid can't limit a key further, so this one could also pause containers, or start a parity check. The controller never does.",
 		},
 		Fields: []Field{{Name: "key", Label: "API key", Secret: true}},
 		Check:  unraidCheck,
 		Act:    unraidAct,
+		Array:  &ArrayControl{Check: unraidArrayCheck, Act: unraidArray},
 
 		Install:  unraidInstall,
 		Installs: []string{"container"},
 
 		InstallNote: "Unraid can't go back to the old version by itself, so have a backup of anything important.",
 	},
+	Server:   true,
 	ReadOnly: unraidReadOnly,
 	Fetch:    unraidFetch,
 	Updates:  unraidUpdates,
@@ -113,7 +115,7 @@ func unraidCheck(ctx context.Context, c *Client) error {
 	}
 	for _, x := range r.Me.Roles {
 		if x != "VIEWER" && x != "GUEST" {
-			return fmt.Errorf("%w: it has the %s role. Use only the Viewer role, with Update for Docker and VMs", ErrTooMuch, strings.ToLower(x))
+			return fmt.Errorf("%w: it has the %s role. Use only the Viewer role, with Update for Docker, VMs and Array", ErrTooMuch, strings.ToLower(x))
 		}
 	}
 	able := false
@@ -124,8 +126,9 @@ func unraidCheck(ctx context.Context, c *Client) error {
 			case strings.HasPrefix(a, "READ"):
 			case strings.HasPrefix(a, "UPDATE") && (p.Resource == "DOCKER" || p.Resource == "VMS"):
 				able = true
+			case strings.HasPrefix(a, "UPDATE") && p.Resource == "ARRAY":
 			default:
-				return fmt.Errorf("%w: it may also %s %s. Allow only Update for Docker and VMs", ErrTooMuch,
+				return fmt.Errorf("%w: it may also %s %s. Allow only Update for Docker, VMs and Array", ErrTooMuch,
 					strings.ToLower(strings.ReplaceAll(a, "_", " ")), strings.ToLower(p.Resource))
 			}
 		}
@@ -170,6 +173,35 @@ func unraidAct(ctx context.Context, c *Client, id, action string) error {
 		return err
 	}
 	return errors.New("unknown guest")
+}
+
+func unraidArrayCheck(ctx context.Context, c *Client) error {
+	var r unraidRights
+	if err := unraidQuery(ctx, c, unraidMe, &r); err != nil {
+		return err
+	}
+	for _, p := range r.Me.Permissions {
+		for _, a := range p.Actions {
+			if p.Resource == "ARRAY" && strings.HasPrefix(strings.ToUpper(a), "UPDATE") {
+				return nil
+			}
+		}
+	}
+	return ErrNoArray
+}
+
+func unraidArray(ctx context.Context, c *Client, action string) error {
+	want := map[string]string{Start: "START", Stop: "STOP"}[action]
+	if want == "" {
+		return errors.New("unknown action")
+	}
+	var r any
+	err := unraidCall(ctx, c, "mutation{array{setState(input:{desiredState:"+want+"}){state}}}", nil, &r)
+	if err == nil || errors.Is(err, ErrAuth) || strings.HasPrefix(err.Error(), "Unraid said") {
+		return err
+	}
+	// Stopping can take longer than Unraid's web server waits for its own API.
+	return fmt.Errorf("%w (%v)", ErrUnsure, err)
 }
 
 // How long to look for the new container after Unraid's answer was lost, for
@@ -343,9 +375,12 @@ func unraidFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 		a := arr.Array
 		state = "Array " + strings.ToLower(strings.ReplaceAll(a.State, "_", " "))
 		as := "ok"
+		s.Array = &Array{State: "other"}
 		switch a.State {
 		case "STARTED":
+			s.Array.State = "started"
 		case "STOPPED":
+			s.Array.State = "stopped"
 			as = "idle"
 			s.Warn("The array is stopped")
 		default:
@@ -354,6 +389,7 @@ func unraidFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 		}
 		if a.ParityCheckStatus.Running {
 			state += fmt.Sprintf(", parity check %d%%", a.ParityCheckStatus.Progress)
+			s.Array.Busy = fmt.Sprintf("a parity check or disk rebuild (%d%%)", a.ParityCheckStatus.Progress)
 		}
 		used, total := float64(a.Capacity.Kilobytes.Used)*1024, float64(a.Capacity.Kilobytes.Total)*1024
 		s.Stores = append(s.Stores, Store{Name: "Array", Kind: "array", Used: used, Total: total, State: as})

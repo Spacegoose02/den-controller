@@ -66,9 +66,11 @@ func TestUnraidControl(t *testing.T) {
 	for me, want := range map[string]error{
 		`{"roles":["VIEWER"],"permissions":[{"resource":"ARRAY","actions":["READ_ANY"]},{"resource":"DOCKER","actions":["UPDATE_ANY"]},{"resource":"VMS","actions":["UPDATE_ANY"]}]}`: nil,
 		`{"roles":["VIEWER"],"permissions":[{"resource":"ARRAY","actions":["READ_ANY"]}]}`:                                                                                            ErrReadOnly,
-		`{"roles":["ADMIN"],"permissions":[]}`:                                                     ErrTooMuch,
-		`{"roles":[],"permissions":[{"resource":"DOCKER","actions":["UPDATE_ANY","DELETE_ANY"]}]}`: ErrTooMuch,
-		`{"roles":[],"permissions":[{"resource":"ARRAY","actions":["UPDATE_ANY"]}]}`:               ErrTooMuch,
+		`{"roles":["ADMIN"],"permissions":[]}`:                                                                                              ErrTooMuch,
+		`{"roles":[],"permissions":[{"resource":"DOCKER","actions":["UPDATE_ANY","DELETE_ANY"]}]}`:                                          ErrTooMuch,
+		`{"roles":[],"permissions":[{"resource":"ARRAY","actions":["UPDATE_ANY"]}]}`:                                                        ErrReadOnly,
+		`{"roles":["VIEWER"],"permissions":[{"resource":"ARRAY","actions":["UPDATE_ANY"]},{"resource":"DOCKER","actions":["UPDATE_ANY"]}]}`: nil,
+		`{"roles":["VIEWER"],"permissions":[{"resource":"ARRAY","actions":["DELETE_ANY"]},{"resource":"DOCKER","actions":["UPDATE_ANY"]}]}`: ErrTooMuch,
 	} {
 		if err := Unraid.Control.Check(context.Background(), unraid(t, map[string]string{"me": `{"me":` + me + `}`})); !errors.Is(err, want) {
 			t.Errorf("%s: %v", me, err)

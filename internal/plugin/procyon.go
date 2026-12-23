@@ -43,6 +43,7 @@ var Procyon = Kind{
 
 		InstallNote: "Procyon checks that it works afterwards, and goes back to the old version if it doesn't.",
 	},
+	Server:   true,
 	ReadOnly: procyonReadOnly,
 	Fetch:    procyonFetch,
 	Updates:  procyonUpdates,
