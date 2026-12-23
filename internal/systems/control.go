@@ -217,6 +217,8 @@ func (m *Manager) do(s System, c *plugin.Client, g plugin.Guest, action string, 
 		return errors.New("the system refused the control credential: it may have expired")
 	case err != nil:
 		return err
+	case action == plugin.Identify: // it changes no state
+		return nil
 	}
 	if action == plugin.Install && g.State == "stopped" {
 		_ = m.Refresh(s.ID)
@@ -230,6 +232,7 @@ func (m *Manager) do(s System, c *plugin.Client, g plugin.Guest, action string, 
 		case state == "" && action == plugin.Install: // not back yet
 		case state == "": // it is gone, for example a container that removes itself
 			return nil
+		case action == plugin.Cancel: // it is done once the job is gone
 		case action == plugin.Stop && state == "stopped", action != plugin.Stop && state != "stopped":
 			return nil
 		}
@@ -238,6 +241,9 @@ func (m *Manager) do(s System, c *plugin.Client, g plugin.Guest, action string, 
 			return errors.New("the controller was stopped before it saw the result")
 		case <-time.After(settleGap):
 		}
+	}
+	if action == plugin.Cancel {
+		return errors.New("the printer accepted this, but the job is still in its queue")
 	}
 	if action == plugin.Stop {
 		return errors.New("the system accepted this, but it hasn't stopped yet")
