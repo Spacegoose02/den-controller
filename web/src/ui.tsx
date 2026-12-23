@@ -20,6 +20,7 @@ const paths = {
   plus: 'M12 5v14M5 12h14',
   back: 'M15 5l-7 7 7 7',
   out: 'M10 4H5v16h5M14 8l4 4-4 4M18 12H9',
+  bulb: 'M9 18h6M10 21h4M12 3a6 6 0 00-3.500 10.900V16h7v-2.100A6 6 0 0012 3',
   sync: 'M20 11a8 8 0 00-14-4L4 9M4 4v5h5M4 13a8 8 0 0014 4l2-2M20 20v-5h-5',
 }
 export type IconName = keyof typeof paths
@@ -112,11 +113,12 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
   )
 }
 
-export const Meter = ({ label, value, text }: { label: string; value: number; text?: string }) => (
+/** A full meter is a warning, unless `level` says what it means. */
+export const Meter = ({ label, value, text, level }: { label: string; value: number; text?: string; level?: '' | 'high' | 'full' }) => (
   <div className="metric">
     <div className="lr"><span>{label}</span><span className="num">{value < 0 ? 'unknown' : text ?? Math.round(value) + '%'}</span></div>
     <div className="meter" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value < 0 ? undefined : Math.round(value)}>
-      <i className={value >= 95 ? 'full' : value >= 90 ? 'high' : ''} style={{ width: Math.max(0, Math.min(100, value)) + '%' }} />
+      <i className={level ?? (value >= 95 ? 'full' : value >= 90 ? 'high' : '')} style={{ width: Math.max(0, Math.min(100, value)) + '%' }} />
     </div>
   </div>
 )

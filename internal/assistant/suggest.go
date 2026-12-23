@@ -59,6 +59,9 @@ func (a *Assistant) suggest(by Caller, system, guest, action, reason string) (Su
 	}
 	n := Suggestion{ID: rand.Text(), System: s.Name, SystemID: s.ID, Guest: g.ID, Item: g.Name, Kind: g.Kind, Action: action,
 		Reason: line(reason, 400), By: by.Name, At: a.now().Unix(), State: "waiting"}
+	if strings.EqualFold(g.Name, "den-controller") {
+		return Suggestion{}, errors.New("the controller can't start or stop itself")
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.expire()

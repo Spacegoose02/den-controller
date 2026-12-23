@@ -110,13 +110,14 @@ func (s *Server) approve(_ http.ResponseWriter, r *http.Request) (any, error) {
 	return nil, err
 }
 
-var actionWords = map[string]string{plugin.Start: "Start", plugin.Stop: "Stop", plugin.Restart: "Restart", plugin.Install: "Update"}
+var actionWords = map[string]string{plugin.Start: "Start", plugin.Stop: "Stop", plugin.Restart: "Restart", plugin.Install: "Update",
+	plugin.Cancel: "Cancel", plugin.Identify: "Identify"}
 
 // start runs an action in the background and records its result.
 func (s *Server) start(r *http.Request, system, guest, action, detail string) error {
 	word := actionWords[action]
 	if word == "" {
-		return fail(422, "input", "choose start, stop, restart or update")
+		return fail(422, "input", "unknown action")
 	}
 	var target string
 	named := make(chan struct{})

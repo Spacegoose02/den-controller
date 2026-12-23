@@ -394,7 +394,8 @@ func details(s systems.System) any {
 				x["updateAvailable"] = true
 			}
 			if s.Control {
-				x["actions"] = append([]string{}, g.Actions...)
+				// Only what suggest_action takes. The rest is for the owner alone.
+				x["actions"] = slices.DeleteFunc(append([]string{}, g.Actions...), func(a string) bool { return words[a] == "" })
 			}
 			items = append(items, x)
 		}
@@ -402,6 +403,9 @@ func details(s systems.System) any {
 			stores = append(stores, store(x))
 		}
 		o["items"], o["storage"] = items, stores
+		if d.Supplies != nil {
+			o["supplies"] = d.Supplies
+		}
 	}
 	var jobs []obj
 	for _, j := range s.Jobs {
