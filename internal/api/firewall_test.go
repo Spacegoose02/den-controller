@@ -27,6 +27,7 @@ type opn struct {
 	keeps, undos  int
 	old           bool // the helper is version 1
 	unloaded      bool // the firewall refused its rules
+	nets          *opnNets
 	nat, natOn    bool // whether the key may switch port forwards, and the one there is
 	// Rules: whether the key may switch them, and the one rule as saved, before
 	// the change, and as loaded.
@@ -50,6 +51,14 @@ func (o *opn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	say := func(v any) { _ = json.NewEncoder(w).Encode(v) }
 	type m = map[string]any
 	path := strings.TrimPrefix(r.URL.Path, "/api/")
+	if strings.HasPrefix(path, "interfaces/") {
+		if o.nets == nil {
+			w.WriteHeader(403)
+			return
+		}
+		o.nets.serve(w, r.Method, strings.TrimPrefix(path, "interfaces/"), b)
+		return
+	}
 	if get := r.Method == "GET"; get != (path == "core/menu/search" || path == "denundo/service/status" || path == "firewall/alias/export" || path == "firewall/filter/searchRule" || path == "firewall/d_nat/searchRule") {
 		w.WriteHeader(400)
 		return
@@ -66,8 +75,15 @@ func (o *opn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			say(m{"status": "ok", "version": 1, "ready": true, "open": o.open, "id": id, "left": left, "last": m{}})
 			return
 		}
+		if o.nets != nil {
+			say(m{"status": "ok", "version": 3, "system": o.nets.system, "pending": o.nets.pending, "ready": true, "loaded": true, "open": o.open, "id": id, "left": left, "last": m{"id": fwChange, "result": o.result, "at": 1}})
+			return
+		}
 		say(m{"status": "ok", "version": 2, "ready": true, "loaded": !o.unloaded, "open": o.open, "id": id, "left": left, "last": m{"id": fwChange, "result": o.result, "at": 1}})
 	case "denundo/service/start/90":
+		if o.nets != nil {
+			o.nets.saved = o.nets.list
+		}
 		o.open, o.saved, o.wasOn = true, o.content, o.on
 		say(m{"status": "started", "id": fwChange})
 	case "denundo/service/keep/" + fwChange:
@@ -80,6 +96,9 @@ func (o *opn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		say(m{"status": "kept"})
 	case "denundo/service/undo/" + fwChange:
 		o.undos++
+		if o.nets != nil {
+			o.nets.list, o.nets.pending = o.nets.saved, false
+		}
 		o.open, o.result, o.content = false, "undone", o.saved
 		o.on, o.loaded = o.wasOn, o.wasOn
 		say(m{"status": "undoing"})
@@ -232,7 +251,7 @@ func TestFirewall(t *testing.T) {
 	o.stuck = false
 
 	// Rules show and switch only when the key may do that.
-	if out = r.want(200, "GET", fw, nil); out["rules"] != nil || len(out["notes"].([]any)) != 2 {
+	if out = r.want(200, "GET", fw, nil); out["rules"] != nil || len(out["notes"].([]any)) != 3 {
 		t.Error(out)
 	}
 	flip := func(status int, what string) map[string]any {
@@ -241,7 +260,7 @@ func TestFirewall(t *testing.T) {
 	flip(422, "on")
 	o.rules = true
 	out = r.want(200, "GET", fw, nil)
-	if l := out["rules"].([]any); len(l) != 1 || len(out["notes"].([]any)) != 2 {
+	if l := out["rules"].([]any); len(l) != 1 || len(out["notes"].([]any)) != 3 {
 		t.Error(out)
 	} else if x := l[0].(map[string]any); x["on"] != false || x["name"] != "Keep out" || x["where"] != "LAN" || x["what"] != "IPv4 TCP from blocked to anything but W&N address port 443" {
 		t.Error(x)

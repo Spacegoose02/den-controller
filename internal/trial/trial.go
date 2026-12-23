@@ -116,7 +116,7 @@ func (m *Manager[S, X]) Try(ctx context.Context, id string, x X) (none S, err er
 	after, t, err := m.read(ctx, k, c, f)
 	switch {
 	case err != nil:
-		return none, m.fail("the %s stopped answering after this change. Wait: it puts the old settings back by itself within two minutes", m.Word)
+		return none, m.fail("the %s stopped answering after this change. Wait: it puts the old settings back by itself within three minutes", m.Word)
 	case t.Open == nil:
 		return none, m.fail("the %s already took the change back", m.Word)
 	case !x.Done(after):

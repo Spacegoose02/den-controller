@@ -19,6 +19,7 @@ else
 	put 755 undo.sh $O/scripts/den/undo.sh
 	put 755 install.sh $O/scripts/den/install.sh
 	put 644 restore.php $O/scripts/den/restore.php
+	put 644 network.php $O/scripts/den/network.php
 	put 644 actions_denundo.conf $O/service/conf/actions.d/actions_denundo.conf
 	put 644 ServiceController.php $O/mvc/app/controllers/Den/Denundo/Api/ServiceController.php
 	put 644 ACL.xml $O/mvc/app/models/Den/Denundo/ACL/ACL.xml

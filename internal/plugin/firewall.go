@@ -29,7 +29,12 @@ type FirewallState struct {
 	Rules []FirewallRule `json:"rules"`
 	// Forwards are the port forwards, in the same way.
 	Forwards []FirewallRule `json:"forwards"`
-	Notes    []string       `json:"notes"`
+	// Networks are the interfaces, in the same way. Parents are the devices
+	// that can carry a VLAN.
+	Networks []Network `json:"networks"`
+	Parents  []string  `json:"parents"`
+	vlans    []Network // also the ones without an interface
+	Notes    []string  `json:"notes"`
 }
 
 // FirewallRule is a rule or a port forward that the owner made.
@@ -59,20 +64,28 @@ const (
 	RuleOff    = "off"
 )
 
-// FirewallChange adds an address to a list, removes one, or switches a rule.
+// FirewallChange adds an address to a list, removes one, switches a rule, or
+// changes a network.
 type FirewallChange struct {
 	Do      string       `json:"do"`
 	List    string       `json:"list"` // AddressList.ID
 	Address string       `json:"address"`
 	Rule    string       `json:"rule"`    // FirewallRule.ID
 	Forward string       `json:"forward"` // the same, for a port forward
-	To      AddressList  `json:"-"`       // the list as it was, from Prepare
-	Of      FirewallRule `json:"-"`       // the rule as it was, from Prepare
+	Network string       `json:"network"` // Network.ID, or empty for a new one
+	Name    string       `json:"name"`    // of a new network
+	Parent  string       `json:"parent"`  // one of FirewallState.Parents
+	Tag     int          `json:"tag"`
+	On      Network      `json:"-"` // the network as it was, from Prepare
+	To      AddressList  `json:"-"` // the list as it was, from Prepare
+	Of      FirewallRule `json:"-"` // the rule as it was, from Prepare
 }
 
 // OfRule reports whether the change switches a rule or a port forward, and
 // isn't about a list.
-func (x FirewallChange) OfRule() bool { return x.Do == RuleOn || x.Do == RuleOff }
+func (x FirewallChange) OfRule() bool {
+	return !x.OfNetwork() && (x.Do == RuleOn || x.Do == RuleOff)
+}
 
 // find looks up the rule or port forward that the change is about.
 func (x FirewallChange) find(s *FirewallState) (r FirewallRule, ok bool) {
@@ -89,12 +102,15 @@ func (x FirewallChange) find(s *FirewallState) (r FirewallRule, ok bool) {
 // Prepare checks a change against what the firewall shows now.
 func (x *FirewallChange) Prepare(s *FirewallState) error {
 	switch {
-	case !slices.Contains([]string{ListAdd, ListRemove, RuleOn, RuleOff}, x.Do):
+	case !slices.Contains([]string{ListAdd, ListRemove, RuleOn, RuleOff, NetworkAdd, NetworkRemove, NetworkAddress}, x.Do):
 		return errors.New("choose what to do")
 	case !s.Ready:
 		return errors.New("the undo helper on the firewall isn't ready, so nothing was changed: paste its commands again")
 	case s.Open != nil:
 		return errors.New("another change is still open: keep it or undo it first")
+	}
+	if x.OfNetwork() {
+		return x.prepareNetwork(s)
 	}
 	if x.OfRule() {
 		var ok bool
@@ -150,6 +166,9 @@ func (x FirewallChange) Items() []string {
 
 // Done reports whether the firewall shows the change.
 func (x FirewallChange) Done(s *FirewallState) bool {
+	if x.OfNetwork() {
+		return x.networkDone(s)
+	}
 	if x.OfRule() {
 		r, ok := x.find(s)
 		return ok && r.On == (x.Do == RuleOn)
@@ -160,6 +179,9 @@ func (x FirewallChange) Done(s *FirewallState) bool {
 
 // Say describes the change for the activity log.
 func (x FirewallChange) Say() string {
+	if x.OfNetwork() && (x.On.Name != "" || x.Do == NetworkAdd && x.Name != "") {
+		return x.sayNetwork()
+	}
 	if x.To.Name == "" && x.Of.Name == "" { // it wasn't about anything that is there
 		return ""
 	}

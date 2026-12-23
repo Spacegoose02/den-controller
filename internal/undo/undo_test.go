@@ -24,6 +24,8 @@ type firewall struct {
 type answer struct {
 	Status, Message, ID string
 	Ready, Open, Loaded bool
+	Pending             bool
+	System              string
 	Left                int
 	Last                struct{ ID, Result string }
 }
@@ -46,6 +48,8 @@ func newFirewall(t *testing.T) *firewall {
 	f.write("daemon", working)
 	f.write("reload", "#!/bin/sh\necho reloaded >> \"${0%/*}/reloads\"\n")
 	f.write("restore.php", "<?php copy($argv[1], __DIR__ . '/config.xml') || exit(1);")
+	f.write("network.php", "<?php copy(__DIR__ . '/config.xml', __DIR__ . '/network'); exit(1);") // it comes first, and may fail
+	f.write("opnsense-version", "#!/bin/sh\necho 26.7.11\n")
 	t.Cleanup(func() { _ = os.Remove(filepath.Join(f.dir, "state", "open")); time.Sleep(1100 * time.Millisecond) })
 	return f
 }
@@ -66,7 +70,7 @@ func (f *firewall) run(args ...string) answer {
 	f.t.Helper()
 	c := exec.Command("sh", append([]string{filepath.Join(f.dir, "undo.sh")}, args...)...)
 	c.Env = append(os.Environ(), "PATH="+f.dir+":"+os.Getenv("PATH"), "DEN_UNDO_DIR="+f.dir+"/state",
-		"DEN_UNDO_CONFIG="+f.dir+"/config.xml", "DEN_UNDO_RELOAD="+f.dir+"/reload", "DEN_UNDO_REBOOT="+f.dir+"/reboot", "DEN_UNDO_BOOTING="+f.dir+"/booting", "DEN_UNDO_FAILED="+f.dir+"/failed")
+		"DEN_UNDO_CONFIG="+f.dir+"/config.xml", "DEN_UNDO_RELOAD="+f.dir+"/reload", "DEN_UNDO_REBOOT="+f.dir+"/reboot", "DEN_UNDO_BOOTING="+f.dir+"/booting", "DEN_UNDO_FAILED="+f.dir+"/failed", "DEN_UNDO_PENDING="+f.dir+"/pending")
 	out, err := c.Output()
 	if err != nil {
 		f.t.Fatalf("%v: %v", args, err)
@@ -140,8 +144,38 @@ func TestUndo(t *testing.T) {
 		t.Fatalf("undo: %+v", a)
 	}
 	f.wait("undone")
-	if f.read("config.xml") != before || f.read("reloads") != "reloaded\n" {
+	if f.read("config.xml") != before || f.read("reloads") != "reloaded\n" || f.read("network") != after {
 		t.Error("the change is still there")
+	}
+}
+
+// OPNsense keeps interface changes in a file until somebody applies them.
+func TestPending(t *testing.T) {
+	f := newFirewall(t)
+	f.write("pending", "{}")
+	if a := f.run("start", "30"); a.Status != "failed" || !strings.Contains(a.Message, "Apply") {
+		t.Errorf("on top of a change that waits: %+v", a)
+	}
+	if a := f.run("status"); !a.Pending || a.System != "26.7.11" {
+		t.Errorf("status %+v", a)
+	}
+	f.write("pending", "")
+	if f.run("status").Pending {
+		t.Error("an empty file counts")
+	}
+	f.run("boot")
+	if _, err := os.Stat(filepath.Join(f.dir, "pending")); err != nil {
+		t.Error("a restart without an open change dropped what waits")
+	}
+	id := f.start("30")
+	f.write("pending", "{}") // half of the change
+	f.run("undo", id)
+	f.wait("undone")
+	f.start("30")
+	f.write("pending", "{}")
+	f.run("boot")
+	if f.run("status").Pending {
+		t.Error("half of the change still waits after an undo")
 	}
 }
 
@@ -273,7 +307,7 @@ func TestCommands(t *testing.T) {
 	if out, err := exec.Command("sh", "-c", text).CombinedOutput(); err != nil || strings.Contains(string(out), "NOT") {
 		t.Fatalf("%v: %s", err, out)
 	}
-	for _, name := range []string{"undo.sh", "install.sh", "restore.php", "actions_denundo.conf", "ServiceController.php", "ACL.xml", "01-den-undo"} {
+	for _, name := range []string{"undo.sh", "install.sh", "restore.php", "network.php", "actions_denundo.conf", "ServiceController.php", "ACL.xml", "01-den-undo"} {
 		want, _ := os.ReadFile("helper/" + name)
 		if got, err := os.ReadFile(root + "/out/" + name); err != nil || len(want) == 0 || string(got) != string(want) {
 			t.Errorf("%s didn't arrive whole: %v", name, err)
