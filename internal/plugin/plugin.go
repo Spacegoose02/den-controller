@@ -30,6 +30,9 @@ type Kind struct {
 	Example string   `json:"example"` // sample address
 	Setup   []string `json:"setup"`   // how to make a read-only credential
 	Fields  []Field  `json:"fields"`
+	// Script is for systems whose credential is easiest to make by pasting
+	// commands into a terminal. It is shown below the setup steps.
+	Script string `json:"script,omitempty"`
 
 	// Control is nil for systems the controller can only watch.
 	Control *Control `json:"control"`
@@ -97,6 +100,17 @@ type Store struct {
 	Detail string  `json:"detail,omitempty"`
 }
 
+// Link is one connection of a network device.
+type Link struct {
+	Name   string  `json:"name"`
+	Kind   string  `json:"kind"` // wan, device, network, port or wifi
+	Node   string  `json:"node,omitempty"`
+	State  string  `json:"state"` // up, warn, bad, down (nothing connected) or off
+	Detail string  `json:"detail,omitempty"`
+	In     float64 `json:"in"`  // bytes received so far, -1 unknown
+	Out    float64 `json:"out"` // bytes sent so far, -1 unknown
+}
+
 type Issue struct {
 	Level string `json:"level"` // warn or bad
 	Text  string `json:"text"`
@@ -109,6 +123,7 @@ type Snapshot struct {
 	Guests  []Guest `json:"guests"`
 	Stores  []Store `json:"stores"`
 	UPS     []UPS   `json:"ups"`
+	Links   []Link  `json:"links,omitempty"`
 	Issues  []Issue `json:"issues"`
 }
 
@@ -144,6 +159,10 @@ type Client struct {
 	Base   string
 	Secret func(name string) (string, error)
 	HTTP   *http.Client
+
+	// session is a sign-in that a plugin keeps between requests. A client is
+	// used by one goroutine at a time.
+	session string
 }
 
 const maxBody = 16 << 20

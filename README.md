@@ -2,10 +2,11 @@
 
 One control panel for a home lab: servers, containers, virtual machines and storage, on a desktop or a phone.
 
-It watches Unraid, Proxmox VE and Procyon servers with read-only credentials. If you turn on controls for a server, it
-can also start, stop and restart what runs there.
+It watches Unraid, Proxmox VE and Procyon servers, OPNsense firewalls, OpenWrt devices and Omada controllers with
+read-only credentials. If you turn on controls for a server, it can also start, stop and restart what runs there.
 
 - Status, load, containers, virtual machines, disks and problems for every server on one page
+- Internet connections, networks, switch ports and Wi-Fi of your network gear
 - Every available update in one place: servers, packages, containers, apps and plugins
 - Logs of every server, container and app, live and searchable, with passwords and tokens hidden
 - Start, stop and restart containers, apps and virtual machines, with a question before anything goes down
@@ -78,11 +79,32 @@ anything. Each system reports what it knows, and the page says what a system cou
 | System | What it shows | Good to know |
 |---|---|---|
 | Procyon | Apps, plugins, Procyon itself and the server's packages | Package updates need a Procyon release after v0.6.2. **Check now** makes Procyon ask the image registries again |
+| Omada | Firmware of every device | New versions of the Omada controller itself aren't visible |
+| OpenWrt | OpenWrt itself | Single packages aren't listed, because OpenWrt advises against upgrading them one by one |
+| OPNsense | Whether OPNsense's last look found any | A read-only key can't see the list, or make OPNsense look again. Add a firmware check under System → Settings → Cron |
 | Proxmox VE | Packages on every node | Older versions show a read-only token only Proxmox's own packages. Updates inside guests aren't visible |
 | Unraid | Unraid itself, containers and plugins | Containers and plugins come from Unraid's own checks, which you turn on under Settings → Notifications |
 
 For Unraid itself, the controller asks Unraid's release server (`releases.unraid.net`) and sends only the installed
-version.
+version. For OpenWrt it reads the list of releases from `downloads.openwrt.org`, and sends nothing about the device.
+
+## Network gear
+
+The controller only looks at network gear, and can't change it yet. Adding a system shows how to make its credential.
+
+| System | What it shows | Credential |
+|---|---|---|
+| OPNsense | Memory, disk, interfaces, traffic, OPNsense's own warnings, and gateways if you allow it | An API key of a user with **Lobby: Dashboard**, **Reporting: Traffic** and **System: Status** |
+| OpenWrt | Memory, internet connections, networks, switch ports, Wi-Fi and how many devices use it | A login that can read only these. The commands that make it are on the page. Add each device separately |
+| Omada | Every device of every site, internet connections, and how many clients there are | An Open API app with the **Viewer** role |
+
+- **OPNsense gateways:** seeing whether they are online needs the privilege **System: Gateways**, which can also change
+  them unless the user has **System: Deny config write** as well. A key can't show whether it has that second one, so the
+  controller asks you to confirm.
+- **Omada:** an app can't read its own role. To find out, the controller asks for changes that can't happen, such as
+  restarting a device that doesn't exist, and accepts the app only if the Omada controller refuses each one for lack of
+  permission. The Omada log may show these refusals.
+- **OpenWrt:** switches that still use `swconfig` don't share their ports.
 
 ## Logs
 

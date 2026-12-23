@@ -3,6 +3,7 @@ import { api, ApiError, type Cert, type Guest, type Kind, type Store, type Syste
 import { Controls, CredentialFields, GuestActions, JobError, JobTag } from './Controls'
 import { sections } from './extend'
 import { LogLink } from './LogLink'
+import { Script } from './Script'
 import { ago, Button, bytes, Card, Dialog, Field, Meter, Note, StateTag, Tag, uptime, useAction, when } from './ui'
 
 export function Systems({ path }: { path: string[] }) {
@@ -53,7 +54,7 @@ export function Systems({ path }: { path: string[] }) {
       {problem}
       {list.length === 0 && (
         <Card title="Connect your first system">
-          <p>Add an Unraid, Proxmox or Procyon server with a read-only credential. The controller can only look, until you turn on controls for that system.</p>
+          <p>Add a server, firewall, switch or Wi-Fi controller with a read-only credential. The controller can only look, until you turn on controls for that system.</p>
           <a className="btn main" href="#//add">Add a system</a>
         </Card>
       )}
@@ -269,6 +270,7 @@ function SystemForm({ old, done }: { old?: System; done: () => Promise<void> }) 
         </Card>
         <Card title={`Make a read-only credential in ${k.name}`}>
           <ol>{k.setup.map(x => <li key={x}>{x}</li>)}</ol>
+          {k.script && <Script text={k.script} />}
           <p className="m">The controller refuses credentials that can change things. It stores this one encrypted, and never shows it again.</p>
         </Card>
       </div>

@@ -95,9 +95,11 @@ export type Action = 'start' | 'stop' | 'restart'
 export type Guest = { id: string; actions?: Action[]; name: string; kind: string; node?: string; state: string; detail?: string; update?: boolean }
 export type Store = { name: string; kind: string; node?: string; used: number; total: number; temp: number; state: string; detail?: string }
 export type UPS = { id: string; name: string; state: 'online' | 'battery' | 'low' | 'off' | 'unknown'; charge: number; runtime: number; load: number; detail?: string }
+export type Link = { name: string; kind: 'wan' | 'device' | 'network' | 'port' | 'wifi'; node?: string; state: string; detail?: string; in: number; out: number }
 export type Snapshot = {
   version: string; summary: string
   nodes: Node[] | null; guests: Guest[] | null; stores: Store[] | null; ups: UPS[] | null; issues: { level: string; text: string }[] | null
+  links?: Link[]
 }
 export type State = 'checking' | 'ok' | 'warn' | 'bad' | 'down' | 'auth' | 'cert'
 export type System = {
@@ -116,7 +118,7 @@ export type SystemUpdates = {
 }
 export type CredentialField = { name: string; label: string; help: string; secret: boolean }
 export type Kind = {
-  id: string; name: string; example: string; setup: string[]
+  id: string; name: string; example: string; setup: string[]; script?: string
   fields: CredentialField[]; control: { setup: string[]; fields: CredentialField[] } | null
 }
 export type Cert = { fingerprint: string; subject: string; expires: number; trusted: boolean }
