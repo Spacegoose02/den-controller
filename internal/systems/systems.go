@@ -29,6 +29,12 @@ func kind(id string) (plugin.Kind, bool) {
 	return plugin.Kind{}, false
 }
 
+// IsServer reports whether a shutdown can include this kind of system.
+func IsServer(id string) bool {
+	k, _ := kind(id)
+	return k.Server
+}
+
 type System struct {
 	ID       string `json:"id"`
 	Kind     string `json:"kind"`

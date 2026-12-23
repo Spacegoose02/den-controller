@@ -103,6 +103,7 @@ export type Snapshot = {
   version: string; summary: string
   nodes: Node[] | null; guests: Guest[] | null; stores: Store[] | null; ups: UPS[] | null; issues: { level: string; text: string }[] | null
   links?: Link[]
+  array?: { state: 'started' | 'stopped' | 'other'; busy?: string }
 }
 export type State = 'checking' | 'ok' | 'warn' | 'bad' | 'down' | 'auth' | 'cert'
 export type System = {

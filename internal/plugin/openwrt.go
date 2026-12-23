@@ -452,14 +452,6 @@ func plural(n int, word string) string {
 	return fmt.Sprintf("%d %s", n, word)
 }
 
-var linkOrder = []string{"wan", "device", "network", "port", "wifi"}
-
-func sortLinks(l []Link) {
-	slices.SortStableFunc(l, func(a, b Link) int {
-		return cmp.Or(slices.Index(linkOrder, a.Kind)-slices.Index(linkOrder, b.Kind), natural(a.Node, b.Node), natural(a.Name, b.Name))
-	})
-}
-
 var wrtReleases = "https://downloads.openwrt.org/.versions.json"
 
 // wrtUpdates compares with OpenWrt's list of releases. Nothing about the

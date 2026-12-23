@@ -31,6 +31,8 @@ type Control struct {
 	// Act runs an action on the guest with this ID and waits for the result. It
 	// is nil for a system without guests.
 	Act func(ctx context.Context, c *Client, id, action string) error `json:"-"`
+	// Array is nil when the system has no array that can be stopped by itself.
+	Array *ArrayControl `json:"-"`
 	// Install updates the thing with this Update.ID and waits for the result.
 	// Installs lists the kinds of Update it takes. Leave out whatever the
 	// system can't undo or needs more than a control credential for.
@@ -40,18 +42,29 @@ type Control struct {
 	InstallNote string `json:"-"`
 }
 
+// ArrayControl starts and stops a storage array.
+type ArrayControl struct {
+	// Check returns ErrNoArray when the control credential can't do it.
+	Check func(context.Context, *Client) error
+	// Act asks for Start or Stop. It returns ErrUnsure when no answer came, so
+	// that the caller looks at the array instead of assuming that it failed.
+	Act func(ctx context.Context, c *Client, action string) error
+}
+
 var (
 	ErrTooMuch  = errors.New("this credential can do more than the controller needs")
 	ErrReadOnly = errors.New("this credential can't change anything")
+	ErrNoArray  = errors.New("the control credential may not stop the array")
+	ErrUnsure   = errors.New("the system didn't answer")
 )
 
-// self is the name the install steps give the controller's own container.
-const self = "den-controller"
+// Self is the name the install steps give the controller's own container.
+const Self = "den-controller"
 
 // can lists the actions to offer for a guest. The controller never offers to
 // stop itself, because then nothing could start it again from here.
 func can(name string, actions ...string) []string {
-	if strings.EqualFold(name, self) {
+	if strings.EqualFold(name, Self) {
 		return nil
 	}
 	return actions
@@ -60,7 +73,7 @@ func can(name string, actions ...string) []string {
 // CanInstall reports whether an update can be installed from here. The
 // controller doesn't update itself, because it couldn't report the result.
 func (c *Control) CanInstall(u Update) bool {
-	return c != nil && c.Install != nil && slices.Contains(c.Installs, u.Kind) && !strings.EqualFold(u.Name, self)
+	return c != nil && c.Install != nil && slices.Contains(c.Installs, u.Kind) && !strings.EqualFold(u.Name, Self)
 }
 
 // short cuts a system's own error text to something that fits on the page.

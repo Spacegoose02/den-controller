@@ -348,32 +348,3 @@ func opnUpdates(ctx context.Context, c *Client, _ bool) (*Updates, error) {
 	u.note("OPNsense only says whether its last look for updates found any. It looks by itself when you add a firmware check under System → Settings → Cron.")
 	return u, nil
 }
-
-// natural compares names so that lan2 comes before lan10.
-func natural(a, b string) int {
-	for a != "" && b != "" {
-		x, y := digits(a), digits(b)
-		if x > 0 && y > 0 {
-			p, _ := strconv.Atoi(a[:x])
-			q, _ := strconv.Atoi(b[:y])
-			if p != q {
-				return cmp.Compare(p, q)
-			}
-			a, b = a[x:], b[y:]
-			continue
-		}
-		if a[0] != b[0] {
-			return cmp.Compare(a[0], b[0])
-		}
-		a, b = a[1:], b[1:]
-	}
-	return cmp.Compare(len(a), len(b))
-}
-
-func digits(s string) int {
-	n := 0
-	for n < len(s) && s[n] >= '0' && s[n] <= '9' {
-		n++
-	}
-	return n
-}
