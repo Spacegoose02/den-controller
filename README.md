@@ -9,6 +9,7 @@ can also start, stop and restart what runs there.
 - Every available update in one place: servers, packages, containers, apps and plugins
 - Logs of every server, container and app, live and searchable, with passwords and tokens hidden
 - Start, stop and restart containers, apps and virtual machines, with a question before anything goes down
+- A safe shutdown: virtual machines and containers, then the array, then the servers, by hand or in a power cut
 - Sign-in with a passkey, or with a password plus an authenticator app
 - Credentials stored encrypted, and an activity log that shows tampering
 - 58 themes: nuclear, retro, cyberpunk, modern and more
@@ -106,7 +107,7 @@ the read-only one, and the controller refuses one that can do much more than it 
 | System | What the control credential may do |
 |---|---|
 | Procyon | A token with the access "Start and stop" |
-| Unraid | An API key with the Viewer role, plus Update for Docker and VMs. Unraid has nothing narrower |
+| Unraid | An API key with the Viewer role, plus Update for Docker and VMs, and for Array if it may start and stop the array. Unraid has nothing narrower |
 | Proxmox VE | An API token with `VM.PowerMgmt` and `VM.Audit` only |
 
 These credentials are encrypted with a **vault passphrase** that isn't stored anywhere. The vault opens for 15 minutes
@@ -115,6 +116,41 @@ when you enter it. If you lose the passphrase, the control credentials are gone 
 Virtual machines are asked to shut down cleanly and are never forced off. Every action and its result goes in the
 activity log. The controller has no buttons for its own container, as long as that is called `den-controller`, because
 nothing could start it again from here.
+
+## Shutdown
+
+The Shutdown page stops things in a safe order and shows each step:
+
+1. Check every credential and server. If one fails, nothing is stopped.
+2. Stop game servers, virtual machines, containers, and then databases, and wait until each has stopped.
+3. Stop the Unraid array, and wait until Unraid reports it.
+4. Shut the servers down one by one. The server that runs the controller goes last.
+
+You see the steps before you agree to them. If a step fails, the rest stays on. **Start again what was stopped** brings
+back the array and everything the last run stopped, in reverse order.
+
+Firewalls, DNS servers and reverse proxies keep running until their server goes down, because the next steps may need
+them. The controller recognizes the common ones by name, and you can change the list.
+
+**Shutdown access.** No API here can power a server off, so each server gets its own SSH key. The page shows one line to
+run on the server, which adds the key with a fixed command: it can shut the server down and nothing else. The controller
+tests this, and refuses a key that can run anything more. That is why this key may stay available while the vault is
+locked.
+
+**Power cuts.** This is off until you turn it on. It watches a UPS that Unraid or Procyon reports, and shuts the servers
+down when the battery reaches your limit in two readings in a row. Nobody is there to unlock the vault, so it uses only
+the shutdown keys: each server stops its own guests and array, within its own time limits. If a server fails, it goes on
+with the next one, and if the power returns, the rest stays on. A UPS that can't be read never causes a shutdown.
+
+- Time a full shutdown by hand first, and start well before the battery runs out.
+- Keep each server's own UPS shutdown on as a fallback, set lower than the controller's.
+- Check the time limits on the servers. Unraid forces a shutdown when **Settings → Disk Settings → Shutdown time-out**
+  runs out, and Proxmox stops guests that take longer than their shutdown timeout.
+- The network switch needs battery power too.
+- Give shutdown access an IP address, because names may stop working during a shutdown.
+
+A server that carries the controller's own server as a virtual machine is left out, if that virtual machine has the
+server's name.
 
 ## Settings
 
@@ -144,5 +180,6 @@ DEN_DATA=./data DEN_KEYS=./keys DEN_HTTP=1 DEN_URL=http://localhost:8420 go run 
 - `internal/systems`: polling and stored systems
 - `internal/auth`, `internal/vault`, `internal/audit`: sign-in, encrypted credentials, activity log
 - `internal/sshx`: the SSH client. It connects only to a server whose host key the caller already trusts
+- `internal/shutdown`: shutdown order, shutdown keys, and the UPS watch
 - `internal/api`: every route, with the level of sign-in it needs
 - `web/src`: the web app. All colors, fonts and shapes come from `web/src/themes`

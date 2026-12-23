@@ -36,6 +36,7 @@ var Procyon = Kind{
 		Check:  procyonCheck,
 		Act:    procyonAct,
 	},
+	Server:   true,
 	ReadOnly: procyonReadOnly,
 	Fetch:    procyonFetch,
 	Updates:  procyonUpdates,

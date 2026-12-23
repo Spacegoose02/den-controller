@@ -14,7 +14,11 @@
 - Logs hold other programs' secrets. Whatever shows or passes on a log gets it from `Systems.ReadLog`, which hides them
   (`internal/plugin/redact.go`). Never use a plugin's `Logs.Read` directly. Add a test line for each new kind of secret.
 - Vault groups: "always" holds read-only credentials and opens with the key file. "locked" needs the passphrase and is
-  for anything that can change a system. Never put a powerful credential in "always".
+  for anything that can change a system. Never put a powerful credential in "always". The one exception is the shutdown
+  key in `internal/shutdown`, which an SSH forced command limits to shutting its server down. `Verify` proves that
+  before the key is used.
+- A shutdown halts at the first failed step, except in a power cut. A UPS reading that is old or unclear never causes
+  one. Set `Server: true` on a kind of system only if a shutdown should include it by default.
 - Every route in `internal/api` names the sign-in level it needs. Sensitive ones use `confirmed`. Record changes in the
   audit log.
 - Themes come from the theme pack in `web/src/themes`: use its variables, never fixed colors. Don't edit

@@ -10,6 +10,7 @@ const paths = {
   stopped: 'M7 7h10v10H7z',
   up: 'M12 20V5M5 12l7-7 7 7',
   more: 'M4 6h16M4 12h16M4 18h16',
+  down: 'M12 4v15M5 12l7 7 7-7',
   play: 'M8 5l11 7-11 7z',
   server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',
   log: 'M5 6h14M5 12h14M5 18h9',
