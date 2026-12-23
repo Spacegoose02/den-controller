@@ -94,7 +94,7 @@ function Open({ text, ends, busy, doing, settle, look }: { text: string; ends: n
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(t) }, [])
   // The list may be far down the page, and there isn't much time.
   const top = useRef<HTMLDivElement>(null)
-  useEffect(() => top.current?.scrollIntoView({ block: 'center' }), [])
+  useEffect(() => { void top.current?.scrollIntoView({ block: 'center' }) }, [])
   const left = Math.max(0, Math.ceil((ends - now) / 1000))
   const over = left === 0
   // The firewall needs a moment to load the old settings, so look until it is done.
