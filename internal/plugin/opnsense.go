@@ -242,7 +242,7 @@ func opnFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 			case strings.Contains(g.Status, "loss"), strings.Contains(g.Status, "delay"):
 				up++
 				l.State = "warn"
-				s.Warn("Gateway %s is slow or losing packets (%s)", g.Name, l.Detail)
+				s.Warn("Gateway %s is slow or losing packets", g.Name)
 			case g.Status == "none": // no problem
 				up++
 			default:
