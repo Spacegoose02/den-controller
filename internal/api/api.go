@@ -26,6 +26,7 @@ import (
 	"github.com/Spacegoose02/den-controller/internal/auth"
 	"github.com/Spacegoose02/den-controller/internal/health"
 	"github.com/Spacegoose02/den-controller/internal/plugin"
+	"github.com/Spacegoose02/den-controller/internal/shutdown"
 	"github.com/Spacegoose02/den-controller/internal/systems"
 	"github.com/Spacegoose02/den-controller/internal/vault"
 )
@@ -47,7 +48,8 @@ type Server struct {
 	// Proxies may say who the real visitor is with X-Forwarded-For.
 	Proxies []netip.Prefix
 
-	routes map[string]level
+	shutdown *shutdown.Manager // set by its feature; updates.go uses its list of servers
+	routes   map[string]level
 	// onLock runs when the owner locks the vault by hand.
 	onLock []func()
 	// opener is the session that opened the vault. See lockOrphan.

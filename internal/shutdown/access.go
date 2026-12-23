@@ -84,8 +84,8 @@ func command(public string) string {
 
 func secretName(node string) string { return "shutdown-key/" + node }
 
-// cleanAddress accepts a name or an IP address, with or without a port.
-func cleanAddress(raw string) (string, error) {
+// CleanAddress accepts a name or an IP address, with or without a port.
+func CleanAddress(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	host, port := raw, "22"
 	if a, err := netip.ParseAddr(strings.Trim(raw, "[]")); err == nil {
@@ -112,7 +112,7 @@ func (m *Manager) Prepare(ctx context.Context, id, address string) (Target, erro
 	if t == nil {
 		return Target{}, bad("this server isn't connected any more")
 	}
-	addr, err := cleanAddress(address)
+	addr, err := CleanAddress(address)
 	if err != nil {
 		return *t, err
 	}
