@@ -155,6 +155,11 @@ func (m *Manager) Start(kind, target, hash, actor, ip string) error {
 	if len(p.Blockers) > 0 {
 		return bad("%s", p.Blockers[0])
 	}
+	if m.Busy != nil {
+		if why := m.Busy(); why != "" {
+			return bad("%s", why)
+		}
+	}
 	if p.Hash != hash {
 		return systems.InputError{Err: ErrChanged}
 	}

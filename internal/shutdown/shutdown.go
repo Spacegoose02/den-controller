@@ -67,6 +67,9 @@ type Manager struct {
 
 	// Alerts may be nil. Set it before the first run and before Watch.
 	Alerts Alerts
+	// Busy may be nil. It says why a person's shutdown has to wait, or "". A
+	// power cut doesn't ask.
+	Busy func() string
 
 	// Tests change these, so that they don't have to wait.
 	alive  func(ctx context.Context, addr string) bool

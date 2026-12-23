@@ -109,7 +109,8 @@ Google can reach.
 The Updates page lists what has a newer version. It looks every hour with the read-only credentials. Updates come in
 four groups, and nothing installs across groups:
 
-- **Security:** packages that a server marks as security fixes. Only Procyon servers mark them.
+- **Security:** packages that a server marks as security fixes. Procyon servers mark them, and Proxmox nodes once
+  [server access](#servers) is set up.
 - **System:** operating systems, firmware and the other server packages.
 - **Docker:** containers and apps. You choose which ones to update.
 - **Plugins:** add-ons for Unraid, Procyon and other systems.
@@ -139,9 +140,31 @@ system go one after another:
 | Procyon apps | Procyon's own updater. The token needs the access "Start, stop and update", in Procyon releases after v0.6.2 | Procyon goes back to the old version by itself |
 | Unraid containers | The same script as the button on Unraid's Docker page | The page says so. Going back is up to you, so keep backups |
 
-Everything else opens on the system itself: Unraid and Procyon releases, server and Proxmox packages, and plugins. Those
-can need a restart or change the whole server, and no narrow credential covers them. The controller doesn't update its
-own container either.
+Unraid itself, OPNsense, plugins and Procyon itself are updated on their own pages, because no narrow credential covers
+them. The controller doesn't update its own container.
+
+### Servers
+
+The controller can install package updates on Proxmox VE nodes and on Procyon's server. Under **Server access** on the
+Updates page, it makes an SSH key and shows commands to paste once as root. A Proxmox cluster needs that on one node only.
+The key can look at the updates that wait, install them, and restart the server. It can't do anything else, which the
+controller proves before each use. Like the shutdown key, it works while the vault is locked, so that updates can run at
+night.
+
+- **Security** installs only the packages that Debian marks as security fixes. **System** installs everything.
+- Servers go one after another. The one that runs the controller goes last. If one fails, the rest stays as it is.
+- An update that would remove a package isn't installed, and neither is anything when a package source doesn't answer or
+  the disk is nearly full. Settings files that you changed stay as they are.
+- A server restarts only if you allow it and its update needs it. The controller then waits until it is back and runs
+  what it ran before. It never restarts a cluster node while another one is offline, or a server with Ceph disks.
+- The installation goes on by itself if the controller stops, and the controller picks it up again when it is back.
+
+### Schedule
+
+Security, System and Docker each have their own schedule, and all of them are off until you turn them on. You choose the
+days, the time, what to leave out, and whether servers may restart. Your phone hears how it went.
+
+Scheduled container updates need the vault. If it is locked at that time, they run when you unlock it.
 
 ## Network gear
 
@@ -456,6 +479,7 @@ DEN_DATA=./data DEN_KEYS=./keys DEN_HTTP=1 DEN_URL=http://localhost:8420 go run 
 - `internal/connections`: saved SSH and SMB logins, terminals and shares
 - `internal/sshx`: the SSH client. It connects only to a server whose host key the caller already trusts
 - `internal/assistant`: the chat, its tools, suggestions and the MCP server
+- `internal/patch`: updates on servers, and schedules
 - `internal/shutdown`: shutdown order, shutdown keys, and the UPS watch
 - `internal/api`: every route, with the level of sign-in it needs
 - `cmd/den-app`, `apps`: the Windows, Linux and Android apps. Raise `apps/VERSION` to release them

@@ -1,0 +1,8 @@
+.card ol.patch-items { list-style: none; padding: 0; display: grid; gap: 10px; }
+.patch-items li { display: grid; gap: 2px; min-width: 0; }
+.patch-items .lr { align-items: center; }
+.patch-log { max-height: 40vh; overflow: auto; padding: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.patch-server { flex-wrap: wrap; }
+.patch-server > div { display: grid; gap: 6px; min-width: 0; }
+.patch-print { overflow-wrap: anywhere; }
+.patch-days { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }

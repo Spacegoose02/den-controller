@@ -33,9 +33,13 @@
 - Logs hold other programs' secrets. Whatever shows or passes on a log gets it from `Systems.ReadLog`, which hides them
   (`internal/plugin/redact.go`). Never use a plugin's `Logs.Read` directly. Add a test line for each new kind of secret.
 - Vault groups: "always" holds read-only credentials and opens with the key file. "locked" needs the passphrase and is
-  for anything that can change a system. Never put a powerful credential in "always". The one exception is the shutdown
-  key in `internal/shutdown`, which an SSH forced command limits to shutting its server down. `Verify` proves that
-  before the key is used.
+  for anything that can change a system. Never put a powerful credential in "always". There are two exceptions, both
+  SSH keys that a forced command limits: the shutdown key in `internal/shutdown` can only shut its server down, and the
+  update key in `internal/patch` can only run `den-update.sh`. `Verify` proves the limit before the key is used.
+- Server updates (`internal/patch`): servers go one after another, the controller's own last, and a run halts at the first
+  problem. `den-update.sh` installs only from the sources that the server has, never removes a package, and takes no
+  input but the words in `main`. Changing it means that every owner has to run the setup again, so keep old versions
+  working. Scheduled container updates need the vault open: the owner chose that.
 - A shutdown halts at the first failed step, except in a power cut. A UPS reading that is old or unclear never causes
   one. Set `Server: true` on a kind of system only if a shutdown should include it by default.
 - The assistant (`internal/assistant`) never changes a system. Its tools read what the controller knows and leave out

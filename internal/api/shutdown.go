@@ -18,6 +18,7 @@ func init() {
 		} else {
 			log.Print("shutdown: no alerts, because the health feature isn't there")
 		}
+		s.shutdown = m
 		go m.Watch()
 		shutdownRoutes(s, h, m)
 	})

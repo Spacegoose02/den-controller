@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { api, type SystemUpdates, type Update } from '../api'
 import type { Page } from '../extend'
 import './Updates.css'
-import { Script } from '../Script'
+import { ScheduleDialog, says } from '../patch/Schedule'
+import { AccessDialog, InstallDialog, RunCard, Runs, Servers } from '../patch/Servers'
+import { serverOf, type Patch, type Server } from '../patch/types'
 import { ago, Button, Card, Dialog, Note, Tag, useAction } from '../ui'
 
 export const page: Page = { id: 'updates', name: 'Updates', icon: 'up', order: 50, Component: Updates }
@@ -13,16 +15,21 @@ type Row = { s: SystemUpdates; u: Update }
 type Group = { id: 'security' | 'system' | 'docker' | 'plugin'; name: string; about: string; none: string }
 // Each group installs only its own updates. In the order they matter.
 const groups: Group[] = [
-  { id: 'security', name: 'Security', about: 'Fixes that a server marks as security. Install these first. System releases and Proxmox packages can hold security fixes too, but those systems don\'t mark them.', none: 'No marked security fixes' },
-  { id: 'system', name: 'System', about: 'Operating systems, firmware and the other server packages. These can need a restart, so you install them on the system itself.', none: 'No system updates' },
+  { id: 'security', name: 'Security', about: 'Fixes that a server marks as security. Install these first. Proxmox shows which of its packages are security fixes once server access is set up.', none: 'No marked security fixes' },
+  { id: 'system', name: 'System', about: 'Operating systems, firmware and the other server packages. These can need a restart.', none: 'No system updates' },
   { id: 'docker', name: 'Docker', about: 'Containers and apps. Updating one doesn\'t touch the server under it.', none: 'No container or app updates' },
   { id: 'plugin', name: 'Plugins', about: 'Add-ons for Unraid, Procyon and other systems. You install them on the system itself.', none: 'No plugin updates' },
 ]
 
 /** Splits a server's packages into security fixes and the rest. */
-function split(s: SystemUpdates, u: Update): [Group['id'], Row][] {
+function split(s: SystemUpdates, u: Update, server?: Server): [Group['id'], Row][] {
   if (u.kind === 'plugin') return [['plugin', { s, u }]]
   if (u.kind === 'container' || u.kind === 'app') return [['docker', { s, u }]]
+  const fixes = server?.report.security
+  if (!u.security && fixes?.length && u.packages) { // Proxmox doesn't mark them, but its nodes know
+    const packages = u.packages.map(p => ({ ...p, security: fixes.includes(p.name) }))
+    u = { ...u, packages, security: packages.filter(p => p.security).length }
+  }
   if (!u.security || !u.count) return [['system', { s, u }]]
   const part = (security: boolean, count: number): Row => ({ s, u: { ...u, count, security: 0, packages: u.packages?.filter(p => !!p.security === security) } })
   const rest = u.count - u.security
@@ -31,24 +38,24 @@ function split(s: SystemUpdates, u: Update): [Group['id'], Row][] {
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
-/** Package names to update by hand on a Procyon server. New ones come along with whatever needs them. */
-const names = ({ s, u }: Row) => s.kindName === 'Procyon' && u.kind === 'packages'
-  ? (u.packages ?? []).filter(p => p.from && /^[a-z0-9][a-z0-9+.:-]*$/.test(p.name)).map(p => p.name) : []
-
 function Updates() {
   const [list, setList] = useState<SystemUpdates[]>()
+  const [patch, setPatch] = useState<Patch>()
+  const [setup, setSetup] = useState<string>()
+  const [again, setAgain] = useState<Server>()
   const [problem, setProblem] = useState('')
   const { busy, error, run } = useAction()
   const load = async (background = true) => {
     try {
       setList(await api<SystemUpdates[]>('GET', '/updates', undefined, background))
+      setPatch(await api<Patch>('GET', '/patch', undefined, background))
       setProblem('')
     } catch (e) {
       setProblem((e as Error).message)
     }
   }
   const checking = !!list?.some(s => s.busy)
-  const working = !!list?.some(s => s.jobs?.some(j => !j.error))
+  const working = !!list?.some(s => s.jobs?.some(j => !j.error)) || !!patch?.active
   useEffect(() => { void load(false) }, [])
   useEffect(() => {
     const t = setInterval(() => { if (!document.hidden) void load() }, checking || working ? 1500 : 60_000)
@@ -56,8 +63,9 @@ function Updates() {
   }, [checking, working])
   if (!list) return problem ? <Note tone="bad">{problem}</Note> : <p className="onbg">Loading…</p>
   const rows: Record<Group['id'], Row[]> = { security: [], system: [], docker: [], plugin: [] }
-  for (const s of list) for (const u of s.items) for (const [g, r] of split(s, u)) rows[g].push(r)
+  for (const s of list) for (const u of s.items) for (const [g, r] of split(s, u, serverOf(patch, s, u))) rows[g].push(r)
   const found = groups.filter(g => rows[g.id].length).map(g => g.id === 'plugin' ? plural(rows.plugin.length, 'plugin') : `${rows[g.id].length} ${g.id === 'docker' ? 'Docker' : g.id}`).join(', ')
+  const access = patch?.access.find(a => a.system === setup)
   const unknown = list.filter(s => !s.goodAt && !s.busy).length
   return (
     <>
@@ -71,21 +79,31 @@ function Updates() {
       {(problem || error) && <Note tone="bad">{problem || error}</Note>}
       {list.length === 0 && <Card title="Nothing to check yet"><p>Connect a system first. The controller then looks for updates every hour.</p><a className="btn main" href="#//add">Add a system</a></Card>}
       {list.length > 0 && <>
-        {groups.map(g => <GroupCard key={g.id} g={g} rows={rows[g.id]} list={list} reload={load} />)}
+        {patch?.active && <RunCard r={patch.active} load={load} />}
+        {patch?.waiting.includes('docker') && <Note tone="warn">Scheduled Docker updates wait for the vault. Unlock it under <a href="#/settings">Settings</a> and they begin.</Note>}
+        {groups.map(g => <GroupCard key={g.id} g={g} rows={rows[g.id]} list={list} patch={patch} setup={setSetup} reload={load} />)}
+        {patch && <Servers p={patch} setup={setSetup} restart={setAgain} />}
+        {patch && <Runs p={patch} />}
         <Checks list={list} />
       </>}
+      {access && <AccessDialog key={access.system} a={access} close={() => setSetup(undefined)} load={load} />}
+      {again && <InstallDialog group="restart" servers={[again]} close={() => setAgain(undefined)} load={load} />}
     </>
   )
 }
 
-function GroupCard({ g, rows, list, reload }: { g: Group; rows: Row[]; list: SystemUpdates[]; reload: () => Promise<void> }) {
+function GroupCard({ g, rows, list, patch, setup, reload }: { g: Group; rows: Row[]; list: SystemUpdates[]; patch?: Patch; setup: (system: string) => void; reload: () => Promise<void> }) {
   const [ask, setAsk] = useState<Row[]>()
-  const [how, setHow] = useState<Row>()
+  const [servers, setServers] = useState<Server[]>()
+  const [timing, setTiming] = useState(false)
   const [skip, setSkip] = useState<string[]>([])
   const { busy, error, run, clear } = useAction()
   const key = ({ s, u }: Row) => s.id + ' ' + u.id
   const job = ({ s, u }: Row) => s.jobs?.find(j => j.guest === u.id && !j.error)
   const can = ({ s, u }: Row) => s.control && !!u.can
+  const serverIn = ({ s, u }: Row) => serverOf(patch, s, u)
+  const open = rows.flatMap(r => serverIn(r)?.ready ? [serverIn(r)!] : [])
+  const plan = g.id === 'plugin' ? undefined : patch?.schedule.groups[g.id]
   const ready = rows.filter(r => can(r) && !job(r))
   const off = list.filter(s => !s.control && rows.some(r => r.s === s && r.u.can))
   const failed = g.id === 'docker' ? list.flatMap(s => (s.jobs ?? []).filter(j => j.action === 'update' && j.error).map(j => ({ s, j }))) : []
@@ -107,6 +125,8 @@ function GroupCard({ g, rows, list, reload }: { g: Group; rows: Row[]; list: Sys
         <p className="m">{g.about}</p>
         {rows.length === 0 && <Tag tone="info">{list.some(s => s.busy) ? 'Checking…' : g.none}</Tag>}
         {ready.length > 1 && <div className="row"><Button look="main" icon="up" onClick={() => start(ready)}>Update several</Button></div>}
+        {open.length > 1 && <div className="row"><Button look="main" icon="up" disabled={!!patch?.active} onClick={() => setServers(open)}>Update several servers</Button></div>}
+        {plan && <div className="row"><span>Schedule: <b>{says(plan)}</b></span><Button aria-label={`Change the ${g.name} schedule`} onClick={() => setTiming(true)}>Change</Button></div>}
         {failed.map(({ s, j }) => <Note key={s.id + j.guest} tone="bad">{j.name} on {s.name} wasn't updated properly. {j.error}.</Note>)}
         {off.map(s => <p key={s.id}><a href={`#//system/${s.id}/controls`}>Turn on controls for {s.name}</a> to update its {g.id === 'docker' ? 'containers and apps' : 'updates'} from here.</p>)}
       </div>
@@ -122,21 +142,17 @@ function GroupCard({ g, rows, list, reload }: { g: Group; rows: Row[]; list: Sys
                 <td><Version u={u} /></td>
                 <td className="r">{job(r) ? <Tag tone="info" icon="sync">{job(r)!.waiting ? 'Waiting' : 'Updating…'}</Tag>
                   : can(r) ? <div className="acts"><Button icon="up" title="Update" aria-label={`Update ${u.name} on ${s.name}`} onClick={() => start([r])}><span>Update</span></Button></div>
-                    : names(r).length > 0 ? <div className="acts"><Button aria-label={`How to update ${u.name} on ${s.name}`} onClick={() => setHow(r)}>How</Button></div>
+                    : serverIn(r) ? <div className="acts">{serverIn(r)!.ready
+                      ? <Button icon="up" title="Update" disabled={!!patch?.active} aria-label={`Update ${u.name} on ${s.name}`} onClick={() => setServers([serverIn(r)!])}><span>Update</span></Button>
+                      : <Button aria-label={`Set up updates for ${u.name} on ${s.name}`} onClick={() => setup(s.id)}>Set up</Button>}</div>
                       : !u.can && <a href={s.url} target="_blank" rel="noreferrer" aria-label={`Open ${s.name} to update ${u.name}`}>Open</a>}</td>
               </tr>
             )
           })}</tbody>
         </table>
       )}
-      {how && (
-        <Dialog title={`${g.name} updates on ${how.s.name}`} onClose={() => setHow(undefined)}>
-          <p>Paste this into a terminal on {how.s.name}. It updates only the packages in this group, and whatever they need.</p>
-          <div className="updates-command"><Script text={'sudo apt install --only-upgrade ' + names(how).join(' ')} /></div>
-          {how.u.count! > (how.u.packages?.length ?? 0) && <p>There are more than fit in one list. Run this first, then check again for the rest.</p>}
-          <div className="row"><Button onClick={() => setHow(undefined)}>Close</Button></div>
-        </Dialog>
-      )}
+      {servers && g.id !== 'docker' && g.id !== 'plugin' && <InstallDialog group={g.id} servers={servers} close={() => setServers(undefined)} load={reload} />}
+      {timing && patch && g.id !== 'plugin' && <ScheduleDialog group={g.id} p={patch} list={list} close={() => setTiming(false)} load={reload} />}
       {ask && (
         <Dialog title={ask.length === 1 ? `Update ${ask[0].u.name}?` : 'Which ones?'} onClose={() => setAsk(undefined)}>
           {ask.length > 1 && <>
