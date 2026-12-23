@@ -91,12 +91,14 @@ export type Status = {
   passkeySetup?: boolean; name?: string; needsFactor?: boolean; version?: string
 }
 export type Node = { name: string; online: boolean; cpu: number; memory: number; uptime: number; temp: number; note?: string }
-export type Action = 'start' | 'stop' | 'restart' | 'update'
+export type Action = 'start' | 'stop' | 'restart' | 'update' | 'cancel' | 'identify'
 export type Job = { guest: string; name: string; action: Action; error?: string; waiting?: boolean }
 export type Guest = { id: string; actions?: Action[]; name: string; kind: string; node?: string; state: string; detail?: string; update?: boolean }
 export type Store = { name: string; kind: string; node?: string; used: number; total: number; temp: number; state: string; detail?: string }
+export type Supply = { name: string; level: number; waste?: boolean; state: string; detail?: string }
 export type UPS = { id: string; name: string; state: 'online' | 'battery' | 'low' | 'off' | 'unknown'; charge: number; runtime: number; load: number; detail?: string }
 export type Snapshot = {
+  supplies?: Supply[]
   version: string; summary: string
   nodes: Node[] | null; guests: Guest[] | null; stores: Store[] | null; ups: UPS[] | null; issues: { level: string; text: string }[] | null; notes?: string[]
 }

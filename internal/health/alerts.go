@@ -41,13 +41,17 @@ func problems(s systems.System, set Settings) map[string]problem {
 	out := map[string]problem{}
 	if away(s) {
 		text := "Can't be reached: " + s.Status.Message
+		level, about := "bad", plugin.AboutState
+		if s.Kind == plugin.Printer.ID && s.Status.State != "auth" && s.Status.State != "cert" {
+			level, about = "warn", plugin.AboutOther // most are switched off after use
+		}
 		switch s.Status.State {
 		case "auth":
 			text = "Refuses the controller's credential"
 		case "cert":
 			text = "Shows a different certificate than the one you accepted"
 		}
-		out["away"] = problem{"bad", plugin.AboutState, text, time.Duration(set.DownAfter) * time.Minute}
+		out["away"] = problem{level, about, text, time.Duration(set.DownAfter) * time.Minute}
 		return out
 	}
 	d := s.Status.Data
@@ -140,8 +144,8 @@ func (m *Monitor) judge(list, fresh []systems.System) error {
 		}
 		found := problems(s, set)
 		have := bySystem[s.ID]
-		for key, p := range found {
-			id := s.ID + "|" + key
+		for _, key := range slices.Sorted(maps.Keys(found)) {
+			p, id := found[key], s.ID+"|"+key
 			see := m.pending[id]
 			if see == nil {
 				see = &sighting{since: now}

@@ -1,17 +1,19 @@
 # Den Controller
 
-One control panel for a home lab: servers, containers, virtual machines and storage, on a desktop or a phone.
+One control panel for a home lab: servers, containers, virtual machines, storage, game servers and printers, on a desktop
+or a phone.
 
-It watches Unraid, Proxmox VE and Procyon servers and Technitium DNS with read-only credentials, and AdGuard Home with
-none. If you turn on controls for a system, it can also start, stop, restart and update what runs there, or change its
-DNS names and blocking.
+It watches Unraid, Proxmox VE, Procyon, Ringtail and Technitium DNS with read-only credentials, and AdGuard Home and
+printers with none. If you turn on controls for a system, it can also start, stop, restart and update what runs there,
+change its DNS names and blocking, or cancel print jobs.
 
 - Status, load, containers, virtual machines, disks and problems for every server on one page
 - Alerts on your phone for a server that is down, a failing disk, high temperatures, full storage or a power cut
 - History of load, temperatures, storage and UPS status, for a day up to a year
 - Every available update in one place: servers, packages, containers, apps and plugins
+- Ink and toner levels, paper jams and the print queue of any printer that supports IPP or AirPrint
 - Logs of every server, container and app, live and searchable, with passwords and tokens hidden
-- Start, stop and restart containers, apps and virtual machines, with a question before anything goes down
+- Start, stop and restart containers, apps, virtual machines and game servers, with a question before anything goes down
 - Pause ad blocking, change local names, and block or allow domains on Technitium DNS and AdGuard Home, with undo
 - Sign-in with a passkey, or with a password plus an authenticator app
 - Credentials stored encrypted, and an activity log that shows tampering
@@ -85,11 +87,38 @@ The Updates page lists what has a newer version. It looks every hour with the re
 | Technitium DNS | Technitium itself and its DNS apps | |
 | AdGuard Home | Nothing | It shows its version only to its full login |
 | Unraid | Unraid itself, containers and plugins | Containers and plugins come from Unraid's own checks, which you turn on under Settings → Notifications |
+| Ringtail, printers | Nothing | They don't tell the controller about updates. Look on their own page |
 
 For Unraid itself, the controller asks Unraid's release server (`releases.unraid.net`) and sends only the installed
 version.
 
-<<<<<<< HEAD
+With [controls](#controls) on, you can install some of them from the same page. It asks first, and updates on the same
+system go one after another:
+
+| What | How it's installed | If it goes wrong |
+|---|---|---|
+| Procyon apps | Procyon's own updater. The token needs the access "Start, stop and update", in Procyon releases after v0.6.2 | Procyon goes back to the old version by itself |
+| Unraid containers | The same script as the button on Unraid's Docker page | The page says so. Going back is up to you, so keep backups |
+
+Everything else opens on the system itself: Unraid and Procyon releases, server and Proxmox packages, and plugins. Those
+can need a restart or change the whole server, and no narrow credential covers them. The controller doesn't update its
+own container either.
+
+## Logs
+
+The Logs page shows what a server, container or app writes down. It follows along live, finds text, and can show only
+warnings and errors. It uses the read-only credentials and stores nothing.
+
+| System | What it shows | Good to know |
+|---|---|---|
+| Procyon | The system log, the kernel, Procyon itself, failed services, and each app and container | Procyon sends about 12 KB at a time. Search looks further back |
+| Proxmox VE | Every node's tasks, and what Proxmox did with each guest | A node's system log needs one more right, `Sys.Syslog`, in a role of its own on path `/`. Logs inside guests aren't visible |
+| Ringtail | Each game server's console, and its last 10 crashes | Ringtail keeps the last 1000 console lines, and starts empty when it restarts |
+| Unraid | The files in `/var/log`, and each container | Unraid's API leaves out what a container writes to its error output |
+
+The controller hides passwords, tokens, keys and one-time codes, its own setup code included, before a log leaves it.
+It recognizes them by their name or shape, so one can still slip through. Read a log before you share it.
+
 ## Health and alerts
 
 The Health page shows every system's state, its open alerts and its history. Systems are checked every 30 seconds. The
@@ -112,35 +141,9 @@ To get alerts on your phone, open **Health → Notifications**. There are two wa
 The phone can be anywhere, but the controller needs to reach the internet to send. It can't tell you that its own server
 is down, or that your internet connection is: those alerts arrive once it is back.
 
-A problem has to show in two checks before it becomes an alert, except for a power cut. You choose what reaches the
+A problem has to show in two checks before it becomes an alert, except for a power cut. A printer that is switched off
+shows on the page, but does not reach the phone unless you ask for all other problems. You choose what reaches the
 phone, and can snooze an alert or mute a system while you work on it.
-=======
-With [controls](#controls) on, you can install some of them from the same page. It asks first, and updates on the same
-system go one after another:
-
-| What | How it's installed | If it goes wrong |
-|---|---|---|
-| Procyon apps | Procyon's own updater. The token needs the access "Start, stop and update", in Procyon releases after v0.6.2 | Procyon goes back to the old version by itself |
-| Unraid containers | The same script as the button on Unraid's Docker page | The page says so. Going back is up to you, so keep backups |
-
-Everything else opens on the system itself: Unraid and Procyon releases, server and Proxmox packages, and plugins. Those
-can need a restart or change the whole server, and no narrow credential covers them. The controller doesn't update its
-own container either.
-
-## Logs
-
-The Logs page shows what a server, container or app writes down. It follows along live, finds text, and can show only
-warnings and errors. It uses the read-only credentials and stores nothing.
-
-| System | What it shows | Good to know |
-|---|---|---|
-| Procyon | The system log, the kernel, Procyon itself, failed services, and each app and container | Procyon sends about 12 KB at a time. Search looks further back |
-| Proxmox VE | Every node's tasks, and what Proxmox did with each guest | A node's system log needs one more right, `Sys.Syslog`, in a role of its own on path `/`. Logs inside guests aren't visible |
-| Unraid | The files in `/var/log`, and each container | Unraid's API leaves out what a container writes to its error output |
-
-The controller hides passwords, tokens, keys and one-time codes, its own setup code included, before a log leaves it.
-It recognizes them by their name or shape, so one can still slip through. Read a log before you share it.
->>>>>>> origin/main
 
 ## Controls
 
@@ -152,6 +155,8 @@ the read-only one, and the controller refuses one that can do much more than it 
 | Procyon | A token with the access "Start, stop and update", or "Start and stop" to leave out updates |
 | Unraid | An API key with the Viewer role, plus Update for Docker and VMs. Unraid has nothing narrower |
 | Proxmox VE | An API token with `VM.PowerMgmt` and `VM.Audit` only |
+| Ringtail | An API token that can control servers, best from a separate account with Operate access. It could also send console commands and make backups, because Ringtail has nothing narrower, but the controller doesn't do that |
+| Printers | No credential, only a name to show the printer. Cancel jobs, and on printers that support it, pause, resume, and blink or beep |
 | Technitium DNS | A token whose user may change Allowed, Blocked, Cache, the zones you choose and, for pausing, Settings |
 | AdGuard Home | Its full login, because it has no other kind |
 
@@ -161,6 +166,15 @@ when you enter it. If you lose the passphrase, the control credentials are gone 
 Virtual machines are asked to shut down cleanly and are never forced off. Every action and its result goes in the
 activity log. The controller has no buttons for its own container, as long as that is called `den-controller`, because
 nothing could start it again from here.
+
+## Printers
+
+Add a printer by its address, usually `https://192.168.1.x:631`, or `http://` if it has no https. It needs no password.
+The controller speaks IPP, the standard behind AirPrint, so HP, Brother, Canon, Epson and others work the same way. What
+you see depends on what the printer tells: some don't give exact ink levels or their queue. Settings such as Wi-Fi and
+paper trays stay on the printer's own page.
+
+Some printers cancel only jobs that were sent under the same user name as the one you enter for controls.
 
 ## DNS servers
 

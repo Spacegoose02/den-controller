@@ -152,6 +152,18 @@ func TestOutage(t *testing.T) {
 	}
 }
 
+// A printer that is switched off shows on the page, but doesn't ring.
+func TestPrinterOff(t *testing.T) {
+	off := systems.System{ID: "p", Name: "Printer", Kind: plugin.Printer.ID, Status: systems.Status{State: "down", Message: "no answer"}}
+	if p := problems(off, defaults)["away"]; p.level != "warn" || defaults.wants(Alert{Level: p.level, About: p.about}) {
+		t.Errorf("%+v", p)
+	}
+	off.Kind = "unraid"
+	if p := problems(off, defaults)["away"]; p.level != "bad" || !defaults.wants(Alert{Level: p.level, About: p.about}) {
+		t.Errorf("%+v", p)
+	}
+}
+
 func TestIssues(t *testing.T) {
 	r := newRig(t)
 	hot := func(temp int) *plugin.Snapshot {
