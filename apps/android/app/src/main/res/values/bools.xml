@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <bool name="light">true</bool>
-    <bool name="takes_notifications">false</bool>
 </resources>

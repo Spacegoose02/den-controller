@@ -161,24 +161,29 @@ try {
   picture('android-signed-in.png')
   console.log('ok: signed in')
 
-  // Android asks for the app, and the service worker's notifications then come from the app, not from Chrome.
+  // Chrome asks about notifications itself, and Android may then ask about Chrome.
   await main.evaluate(async () => {
     await navigator.serviceWorker.register('/sw.js')
     await navigator.serviceWorker.ready
     void Notification.requestPermission().then(p => { document.documentElement.dataset.allowed = p })
   })
-  await until('Android to ask about notifications', () => /mCurrentFocus.*GrantPermissions/.test(sh('dumpsys window')))
+  await until('Chrome to ask about notifications', () => screen().includes('wants to send you notifications'))
   picture('android-notification-question.png')
-  await tapWords('Allow')
-  const allowed = await until('the answer to reach the page', () => main.evaluate(() => document.documentElement.dataset.allowed))
-  if (allowed !== 'granted') throw new Error('notifications are ' + allowed + ', although Android allowed them')
+  const allowed = await until('the answer to reach the page', async () => {
+    if (screen().includes('text="Allow"')) {
+      await tapWords('Allow')
+      await pause(1500)
+    }
+    return main.evaluate(() => document.documentElement.dataset.allowed)
+  })
+  if (allowed !== 'granted') throw new Error('notifications are ' + allowed + ', although the owner allowed them')
   await main.evaluate(async () => (await navigator.serviceWorker.ready).showNotification('Test alert'))
-  await until('a notification from the app', () => sh('dumpsys notification --noredact').split('NotificationRecord(').some(n => n.includes('pkg=' + pkg) && n.includes('Test alert')))
+  await until('the notification', () => sh('dumpsys notification --noredact').split('NotificationRecord(').some(n => n.includes('pkg=com.android.chrome') && n.includes('Test alert')))
   sh('cmd statusbar expand-notifications')
   await pause(1500)
   picture('android-notification.png')
   sh('cmd statusbar collapse')
-  console.log('ok: the app showed a notification')
+  console.log('ok: showed a notification')
 
   // Later starts go straight there, still signed in.
   sh('input keyevent KEYCODE_HOME')
@@ -193,7 +198,7 @@ try {
   writeFileSync(join(shots, 'logcat.txt'), all)
   console.log('in front:', sh('dumpsys activity activities | grep -m3 ResumedActivity; dumpsys window | grep mCurrentFocus'))
   try { console.log('on screen:', words()) } catch { /* nothing to read */ }
-  console.log(all.split('\n').filter(l => /AndroidRuntime|TWALauncher|TwaLauncher|OriginVerif|AssetLink|spacegoose02|CertPath|cr_(CustomTab|Trusted)|TWAConnectionPool|Background activity/.test(l)).slice(-60).join('\n'))
+  console.log(all.split('\n').filter(l => /AndroidRuntime|TWALauncher|TwaLauncher|OriginVerif|AssetLink|spacegoose02|CertPath|cr_(CustomTab|Trusted)/.test(l)).slice(-60).join('\n'))
   writeFileSync(join(shots, 'controller.txt'), log.replace(/setup code: \S+/, 'setup code: (hidden)'))
   throw e
 } finally {

@@ -3,8 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Notifications come from Chrome, which asks about them itself. It would pass them to this app only
+         if the app were registered for the controller's address, and that isn't known in advance. -->
     <!-- The only thing stored is the controller's address. Sign-ins stay in the browser. -->
     <application
         android:allowBackup="true"
@@ -35,21 +36,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Chrome hands notifications only to an app that says it can open the controller's address, and
-             that address isn't known in advance. Without BROWSABLE, links in other apps don't match this.
-             Older versions of Android would still offer the app for some, so it is off there. -->
-        <activity-alias
-            android:name=".AnyAddress"
-            android:enabled="@bool/takes_notifications"
-            android:exported="true"
-            android:targetActivity=".MainActivity">
-            <intent-filter tools:ignore="AppLinkUrlError">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="https" />
-            </intent-filter>
-        </activity-alias>
-
         <!-- Opened by the icon's "Change address" shortcut, which needs it exported. -->
         <activity
             android:name=".SetupActivity"
@@ -61,26 +47,5 @@
             android:name="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity"
             android:exported="false"
             android:theme="@style/Theme.Den.Launcher" />
-        <activity
-            android:name="com.google.androidbrowserhelper.trusted.FocusActivity"
-            android:exported="false" />
-        <activity
-            android:name="com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity"
-            android:exported="false" />
-
-        <!-- Shows the controller's own notifications under this app's name. The library accepts
-             only the browser that this app opened, and only for the verified address. -->
-        <service
-            android:name="com.google.androidbrowserhelper.trusted.DelegationService"
-            android:exported="true"
-            tools:ignore="ExportedService">
-            <meta-data
-                android:name="android.support.customtabs.trusted.SMALL_ICON"
-                android:resource="@drawable/ic_notification" />
-            <intent-filter>
-                <action android:name="android.support.customtabs.trusted.TRUSTED_WEB_ACTIVITY_SERVICE" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </service>
     </application>
 </manifest>
