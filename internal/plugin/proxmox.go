@@ -191,7 +191,8 @@ func proxmoxFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 	var res []struct {
 		Type, Name, Node, Status, Storage, PluginType string
 		VMID                                          int
-		CPU, MaxCPU, Mem, MaxMem, Disk, MaxDisk       float64
+		CPU                                           *float64
+		Mem, MaxMem, Disk, MaxDisk                    float64
 		Uptime                                        int64
 		Shared, Template                              int
 	}
@@ -201,13 +202,25 @@ func proxmoxFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 	s := &Snapshot{Version: ver.Version}
 	shared := map[string]bool{}
 	running, guests := 0, 0
+	var blind []string
+	var noLoad error
 	for _, r := range res {
 		switch r.Type {
 		case "node":
-			n := Node{Name: r.Node, Online: r.Status == "online", CPU: r.CPU * 100, Memory: ratio(r.Mem, r.MaxMem), Uptime: r.Uptime}
+			n := Node{Name: r.Node, Online: r.Status == "online", CPU: -1, Memory: ratio(r.Mem, r.MaxMem), Uptime: r.Uptime}
+			if r.CPU != nil && r.MaxMem > 0 {
+				n.CPU = *r.CPU * 100
+			}
 			if !n.Online {
 				n.CPU, n.Memory = -1, -1
 				s.Report(AboutState, "bad", "Node %s is offline", r.Node)
+			} else if n.Memory < 0 {
+				// The cluster's list leaves the load out for some tokens and when
+				// a node's statistics service is stuck. The node itself knows.
+				if err := pveLoad(ctx, c, &n); err != nil {
+					blind = append(blind, r.Node)
+					noLoad = err
+				}
 			}
 			s.Nodes = append(s.Nodes, n)
 		case "qemu", "lxc":
@@ -256,6 +269,14 @@ func proxmoxFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 	if len(s.Nodes) == 0 {
 		return nil, fmt.Errorf("the token can't see any nodes: add the PVEAuditor role on path / for both the user and the token")
 	}
+	if len(blind) > 0 {
+		slices.Sort(blind)
+		why := "They said: " + short(noLoad.Error()) + "."
+		if errors.Is(noLoad, ErrAuth) {
+			why = "The token needs Sys.Audit on path /nodes. In Proxmox, open Datacenter → Permissions and add the role PVEAuditor on path / with Propagate on, once for the user and once for the token."
+		}
+		s.Notes = append(s.Notes, "Couldn't read the CPU and memory of "+few(blind)+". "+why)
+	}
 	noZFS := ""
 	for _, n := range s.Nodes {
 		if !n.Online {
@@ -284,6 +305,23 @@ func proxmoxFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 	s.Notes = append(s.Notes, "Proxmox doesn't report temperatures.")
 	s.Summary = fmt.Sprintf("%d of %d guests running", running, guests)
 	return s, nil
+}
+
+// pveLoad asks a node for its own load.
+func pveLoad(ctx context.Context, c *Client, n *Node) error {
+	var st struct {
+		CPU    *float64
+		Memory struct{ Used, Total float64 }
+		Uptime int64
+	}
+	if err := pveGet(ctx, c, "/nodes/"+url.PathEscape(n.Name)+"/status", &st); err != nil {
+		return err
+	}
+	if st.CPU == nil || st.Memory.Total <= 0 {
+		return errors.New("no load in the answer")
+	}
+	n.CPU, n.Memory, n.Uptime = *st.CPU*100, ratio(st.Memory.Used, st.Memory.Total), st.Uptime
+	return nil
 }
 
 // proxmoxDisks reads each disk's SMART result. Proxmox runs smartctl for this,
