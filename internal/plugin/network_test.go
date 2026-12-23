@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func link(s *Snapshot, name string) Link {
@@ -379,5 +381,100 @@ func TestNatural(t *testing.T) {
 	slices.SortFunc(l, natural)
 	if want := []string{"lan", "lan2", "lan02b", "lan10", "wan"}; !slices.Equal(l, want) {
 		t.Errorf("%q", l)
+	}
+}
+
+func TestOmadaControl(t *testing.T) {
+	const denied, bad, nobody = "-1007", "-1001", "-41002"
+	for _, x := range []struct {
+		name            string
+		clients, others string
+		want            error
+	}{
+		{"the role from the page", nobody, denied, nil},
+		{"a viewer", denied, denied, ErrReadOnly},
+		{"an admin", nobody, bad, ErrTooMuch},
+		{"another right only", denied, bad, ErrTooMuch},
+		{"an unknown answer", nobody, "-99", ErrUnverified},
+		{"an unknown answer about clients", "-99", denied, ErrUnverified},
+	} {
+		c := client(t, omadaRole(func(path string) string {
+			if strings.Contains(path, "/clients/") {
+				return x.clients
+			}
+			return x.others
+		}))
+		if err := omadaControl(context.Background(), c); !errors.Is(err, x.want) {
+			t.Errorf("%s: %v, want %v", x.name, err, x.want)
+		}
+	}
+	// Each of the other rights alone is too much.
+	for _, p := range omadaProbes([]omadaSite{{ID: "s1"}}) {
+		c := client(t, omadaRole(func(path string) string {
+			switch {
+			case strings.Contains(path, "/clients/"):
+				return nobody
+			case strings.HasSuffix(path, p):
+				return bad
+			}
+			return denied
+		}))
+		if err := omadaControl(context.Background(), c); !errors.Is(err, ErrTooMuch) {
+			t.Errorf("accepted a role that may change %s: %v", p, err)
+		}
+	}
+}
+
+// omadaRole is a controller with one site that answers each change with a code.
+func omadaRole(code func(path string) string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		n, result := "0", omadaLab
+		switch {
+		case r.URL.Path == "/api/info":
+			result = `{"omadacId":"abc"}`
+		case r.URL.Path == "/openapi/authorize/token":
+			result = `{"accessToken":"good"}`
+		case r.Method == "POST":
+			n, result = code(r.URL.Path), "null"
+		}
+		_, _ = io.WriteString(w, `{"errorCode":`+n+`,"msg":"x","result":`+result+`}`)
+	}
+}
+
+func TestOmadaDevices(t *testing.T) {
+	now := time.Now().UnixMilli()
+	old := now - 40*24*3600*1000
+	c, _ := omada(t, "-1007", map[string]string{
+		"/sites": omadaLab,
+		"/sites/s1/clients": `{"totalRows":3,"data":[
+			{"mac":"AA-1","name":"Phone","ip":"192.168.1.20","ssid":"Home","wireless":true},
+			{"mac":"AA-2","hostName":"camera","wireless":true,"blockDisable":true},
+			{"mac":"AA-3","name":"Server","wireless":false}]}`,
+		"/sites/s1/insight/clients": fmt.Sprintf(`{"totalRows":7,"data":[
+			{"mac":"aa-1","name":"Phone","wireless":true,"lastSeen":%[1]d},
+			{"mac":"AA-3","name":"Server","wireless":false,"lastSeen":%[1]d},
+			{"mac":"AA-4","name":"Tablet","wireless":true,"lastSeen":%[1]d},
+			{"mac":"AA-5","name":"Old phone","wireless":true,"lastSeen":%[2]d},
+			{"mac":"AA-6","name":"Old and blocked","wireless":true,"block":true,"lastSeen":%[2]d},
+			{"mac":"AA-7","name":"Wired and blocked","wireless":false,"block":true,"lastSeen":%[1]d},
+			{"mac":"AA-8","wireless":true,"lastSeen":%[1]d}]}`, now, old),
+	})
+	list, err := omadaDevices(context.Background(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, d := range list {
+		got = append(got, fmt.Sprint(d.ID, " ", d.Name, " ", d.Online, " ", d.Blocked, " ", d.Fixed != ""))
+	}
+	want := []string{
+		"s1/AA-6 Old and blocked false true false", "s1/AA-7 Wired and blocked false true false",
+		"s1/AA-2 camera true false true", "s1/AA-1 Phone true false false", "s1/AA-8 AA-8 false false false", "s1/AA-4 Tablet false false false",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got\n%s", strings.Join(got, "\n"))
+	}
+	if d := list[3]; d.IP != "192.168.1.20" || d.Network != "Home" || d.Site != "" {
+		t.Errorf("%+v", d)
 	}
 }
