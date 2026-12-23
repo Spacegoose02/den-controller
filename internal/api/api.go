@@ -691,9 +691,9 @@ func (s *Server) act(_ http.ResponseWriter, r *http.Request) (any, error) {
 	if err := read(r, &in); err != nil {
 		return nil, err
 	}
-	word := map[string]string{plugin.Start: "Start", plugin.Stop: "Stop", plugin.Restart: "Restart"}[in.Action]
+	word := map[string]string{plugin.Start: "Start", plugin.Stop: "Stop", plugin.Restart: "Restart", plugin.Install: "Update"}[in.Action]
 	if word == "" {
-		return nil, fail(422, "input", "choose start, stop or restart")
+		return nil, fail(422, "input", "choose start, stop, restart or update")
 	}
 	var target string
 	named := make(chan struct{})
