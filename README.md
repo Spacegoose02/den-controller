@@ -139,7 +139,7 @@ own container either.
 
 ## Network gear
 
-The controller looks at network gear, and can change the [rules and address lists of OPNsense](#changing-opnsense). Adding a system
+The controller looks at network gear, and can change the [rules, port forwards and address lists of OPNsense](#changing-opnsense). Adding a system
 shows how to make its credential.
 
 | System | What it shows | Credential |
@@ -158,8 +158,8 @@ shows how to make its credential.
 
 ### Changing OPNsense
 
-With [controls](#controls) on, the firewall's page can add addresses to its lists and remove them, and turn your rules on
-and off if you allow that. OPNsense calls such a
+With [controls](#controls) on, the firewall's page can add addresses to its lists and remove them, and turn your rules
+and port forwards on and off if you allow that. OPNsense calls such a
 list an alias, and the controller shows those of the types Host(s) and Network(s). Rules that use a list follow it.
 OPNsense goes by the first rule that fits, so a rule that blocks a list belongs above the ones that allow everything.
 
@@ -232,7 +232,7 @@ the read-only one, and the controller refuses one that can do much more than it 
 | Procyon | A token with the access "Start, stop and update", or "Start and stop" to leave out updates |
 | Unraid | An API key with the Viewer role, plus Update for Docker and VMs, and for Array if it may start and stop the array. Unraid has nothing narrower |
 | Proxmox VE | An API token with `VM.PowerMgmt` and `VM.Audit` only |
-| OPNsense | An API key of a second user with **Den Controller: Undo** and **Firewall: Alias: Edit**. To also turn rules on and off it needs **Firewall: Rules**, which could write new rules too, because OPNsense has nothing narrower. The controller doesn't do that. See [Changing OPNsense](#changing-opnsense) |
+| OPNsense | An API key of a second user with **Den Controller: Undo** and **Firewall: Alias: Edit**. To also turn rules on and off it needs **Firewall: Rules**, and for port forwards **Firewall: NAT: Destination NAT**. These could write new ones too, because OPNsense has nothing narrower, but the controller doesn't do that. See [Changing OPNsense](#changing-opnsense) |
 | Ringtail | An API token that can control servers, best from a separate account with Operate access. It could also send console commands and make backups, because Ringtail has nothing narrower, but the controller doesn't do that |
 | Printers | No credential, only a name to show the printer. Cancel jobs, and on printers that support it, pause, resume, and blink or beep |
 | Technitium DNS | A token whose user may change Allowed, Blocked, Cache, the zones you choose and, for pausing, Settings |

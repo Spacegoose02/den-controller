@@ -45,14 +45,16 @@ type FirewallState struct {
 	// Rules is nil when the credential may not switch rules. They are in the
 	// order in which the firewall tries them.
 	Rules []FirewallRule `json:"rules"`
-	Notes []string       `json:"notes"`
+	// Forwards are the port forwards, in the same way.
+	Forwards []FirewallRule `json:"forwards"`
+	Notes    []string       `json:"notes"`
 }
 
-// FirewallRule is a rule that the owner made.
+// FirewallRule is a rule or a port forward that the owner made.
 type FirewallRule struct {
 	ID     string `json:"id"`
 	On     bool   `json:"on"`
-	Action string `json:"action"` // pass, block or reject
+	Action string `json:"action"` // pass, block or reject; for a port forward, forward or except
 	Where  string `json:"where"`  // the interfaces
 	Name   string `json:"name"`   // the owner's description, or else What
 	What   string `json:"what"`   // the traffic it is about
@@ -93,13 +95,27 @@ type FirewallChange struct {
 	Do      string       `json:"do"`
 	List    string       `json:"list"` // AddressList.ID
 	Address string       `json:"address"`
-	Rule    string       `json:"rule"` // FirewallRule.ID
-	To      AddressList  `json:"-"`    // the list as it was, from Prepare
-	Of      FirewallRule `json:"-"`    // the rule as it was, from Prepare
+	Rule    string       `json:"rule"`    // FirewallRule.ID
+	Forward string       `json:"forward"` // the same, for a port forward
+	To      AddressList  `json:"-"`       // the list as it was, from Prepare
+	Of      FirewallRule `json:"-"`       // the rule as it was, from Prepare
 }
 
-// OfRule reports whether the change is about a rule and not about a list.
+// OfRule reports whether the change switches a rule or a port forward, and
+// isn't about a list.
 func (x FirewallChange) OfRule() bool { return x.Do == RuleOn || x.Do == RuleOff }
+
+// find looks up the rule or port forward that the change is about.
+func (x FirewallChange) find(s *FirewallState) (r FirewallRule, ok bool) {
+	in, id := s.Rules, x.Rule
+	if x.Forward != "" {
+		in, id = s.Forwards, x.Forward
+	}
+	if at := slices.IndexFunc(in, func(r FirewallRule) bool { return r.ID == id }); at >= 0 {
+		return in[at], true
+	}
+	return
+}
 
 // Prepare checks a change against what the firewall shows now.
 func (x *FirewallChange) Prepare(s *FirewallState) error {
@@ -112,12 +128,12 @@ func (x *FirewallChange) Prepare(s *FirewallState) error {
 		return errors.New("another change is still open: keep it or undo it first")
 	}
 	if x.OfRule() {
-		at := slices.IndexFunc(s.Rules, func(r FirewallRule) bool { return r.ID == x.Rule })
-		if at < 0 {
+		var ok bool
+		if x.Of, ok = x.find(s); !ok {
 			return errors.New("this rule isn't on the firewall any more, or the control credential may not switch it")
 		}
-		if x.Of = s.Rules[at]; x.Of.On == (x.Do == RuleOn) {
-			return fmt.Errorf("this rule is already %s", x.Do)
+		if x.Of.On == (x.Do == RuleOn) {
+			return fmt.Errorf("this is already %s", x.Do)
 		}
 		return nil
 	}
@@ -166,8 +182,8 @@ func (x FirewallChange) Items() []string {
 // Done reports whether the firewall shows the change.
 func (x FirewallChange) Done(s *FirewallState) bool {
 	if x.OfRule() {
-		at := slices.IndexFunc(s.Rules, func(r FirewallRule) bool { return r.ID == x.Rule })
-		return at >= 0 && s.Rules[at].On == (x.Do == RuleOn)
+		r, ok := x.find(s)
+		return ok && r.On == (x.Do == RuleOn)
 	}
 	at := slices.IndexFunc(s.Lists, func(l AddressList) bool { return l.ID == x.List })
 	return at >= 0 && slices.Contains(s.Lists[at].Items, x.Address) == (x.Do == ListAdd)
@@ -180,6 +196,9 @@ func (x FirewallChange) Say() string {
 		return fmt.Sprintf("Add %s to %s", x.Address, x.To.Name)
 	case ListRemove:
 		return fmt.Sprintf("Remove %s from %s", x.Address, x.To.Name)
+	}
+	if x.Forward != "" {
+		return fmt.Sprintf("Turn %s the port forward “%s” (%s)", x.Do, x.Of.Name, x.Of.Where)
 	}
 	return fmt.Sprintf("Turn %s the rule “%s” (%s, %s)", x.Do, x.Of.Name, x.Of.Action, x.Of.Where)
 }

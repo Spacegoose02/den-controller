@@ -7,11 +7,11 @@ import './Firewall.css'
 type List = { id: string; name: string; about: string; off?: boolean; nets: boolean; items: string[] }
 type Rule = { id: string; on: boolean; action: string; where: string; name: string; what: string }
 type View = {
-  ready: boolean; lists: List[]; rules: Rule[] | null; notes: string[]
+  ready: boolean; lists: List[]; rules: Rule[] | null; forwards: Rule[] | null; notes: string[]
   open: { id: string; left: number; text: string } | null
   last: { id: string; result: string; at: number; text: string } | null
 }
-type Change = { do: 'add' | 'remove'; list: string; address: string } | { do: 'on' | 'off'; rule: string }
+type Change = { do: 'add' | 'remove'; list: string; address: string } | { do: 'on' | 'off'; rule: string } | { do: 'on' | 'off'; forward: string }
 
 export const section: Section = { order: 35, shows: s => s.control && s.kind === 'opnsense', Component: Firewall }
 
@@ -38,7 +38,7 @@ function Firewall({ s }: { s: System }) {
   const open = () => { setLast(''); return run(async () => show(await api<View>('GET', at))) }
   const send = async (change: Change) => {
     setDoing('Making the change…')
-    setLast('list' in change ? change.list : 'rules')
+    setLast('list' in change ? change.list : 'rule' in change ? 'rules' : 'forwards')
     const ok = await run(async () => show(await api<View>('POST', at, change)))
     setDoing('')
     if (ok) setAsk(undefined)
@@ -54,8 +54,8 @@ function Firewall({ s }: { s: System }) {
 
   if (!v) {
     return (
-      <Card title="Rules and address lists">
-        <p>Turn rules on and off, and change the address lists that they use. This opens with your vault passphrase.</p>
+      <Card title="Rules, port forwards and address lists">
+        <p>Turn rules and port forwards on and off, and change the address lists that they use. This opens with your vault passphrase.</p>
         {error && <Note tone="bad">{error}</Note>}
         <Button look="main" icon="key" disabled={busy} onClick={open}>{busy ? 'Opening…' : 'Open'}</Button>
       </Card>
@@ -76,13 +76,27 @@ function Firewall({ s }: { s: System }) {
         {v.lists.length === 0 && <p className="m">There are no lists of hosts or networks yet. Make one in OPNsense under Firewall → Aliases, and use it in a rule. OPNsense goes by the first rule that fits, so a rule that blocks belongs above the ones that allow.</p>}
       </Card>
       {v.rules && (
-        <Rules rules={v.rules} locked={locked} doing={last === 'rules' && !ask ? doing : ''} error={last === 'rules' && !ask ? error : ''}
+        <Rules title="Rules" about="These are the rules you made. The firewall goes by the first one that fits." none="You have no rules of your own yet. Make them in OPNsense under Firewall → Rules."
+          rules={v.rules} locked={locked} doing={last === 'rules' && !ask ? doing : ''} error={last === 'rules' && !ask ? error : ''}
           flip={r => {
             clear()
             setAsk({
               title: `Turn ${r.on ? 'off' : 'on'} “${r.name}”?`,
               text: `This rule ${r.action === 'pass' ? 'allows' : 'blocks'} ${r.what}, on ${r.where}. ${r.on ? 'Without it, the rules below it decide.' : 'It counts before the rules below it.'}`,
               button: r.on ? 'Turn off' : 'Turn on', change: { do: r.on ? 'off' : 'on', rule: r.id },
+            })
+          }} />
+      )}
+      {v.forwards && (
+        <Rules title="Port forwards" about="These let the internet reach something on your network." none="You have no port forwards. Make them in OPNsense under Firewall → NAT → Destination NAT."
+          rules={v.forwards} locked={locked} doing={last === 'forwards' && !ask ? doing : ''} error={last === 'forwards' && !ask ? error : ''}
+          flip={r => {
+            clear()
+            setAsk({
+              title: `Turn ${r.on ? 'off' : 'on'} “${r.name}”?`,
+              text: r.action === 'except' ? `This is an exception from your other port forwards: ${r.what}, on ${r.where}.`
+                : `It forwards ${r.what}, on ${r.where}. ${r.on ? 'Without it, nothing outside can reach that through this port.' : 'Anyone who can reach that address can then use it, unless a rule keeps them out.'}`,
+              button: r.on ? 'Turn off' : 'Turn on', change: { do: r.on ? 'off' : 'on', forward: r.id },
             })
           }} />
       )}
@@ -137,26 +151,28 @@ function Open({ text, ends, busy, doing, settle, look }: { text: string; ends: n
   )
 }
 
-function Rules({ rules, locked, doing, error, flip }: { rules: Rule[]; locked: boolean; doing: string; error: string; flip: (r: Rule) => void }) {
+const verbs: Record<string, string> = { pass: 'Allows', block: 'Blocks', reject: 'Refuses', forward: 'Forwards', except: "Doesn't forward" }
+
+function Rules({ title, about, none, rules, locked, doing, error, flip }: { title: string; about: string; none: string; rules: Rule[]; locked: boolean; doing: string; error: string; flip: (r: Rule) => void }) {
   const [find, setFind] = useState('')
   const [all, setAll] = useState(false)
   const words = find.trim().toLowerCase()
   const list = rules.filter(r => `${r.name} ${r.what} ${r.where} ${r.action}`.toLowerCase().includes(words))
   return (
-    <Card title="Rules" side={`${rules.filter(r => r.on).length} of ${rules.length} on`} className="flush">
+    <Card title={title} side={`${rules.filter(r => r.on).length} of ${rules.length} on`} className="flush">
       <div className="pad">
-        <p>These are the rules you made. The firewall goes by the first one that fits.</p>
+        <p>{about}</p>
         {rules.length > 10 && <Field label="Find" type="search" value={find} onChange={e => setFind(e.target.value)} />}
-        {list.length === 0 && <p className="m">{rules.length ? 'Nothing matches.' : 'You have no rules of your own yet. Make them in OPNsense under Firewall → Rules.'}</p>}
+        {list.length === 0 && <p className="m">{rules.length ? 'Nothing matches.' : none}</p>}
         {error && <Note tone="bad">{error}</Note>}
         {doing && <p className="m" role="status">{doing}</p>}
       </div>
       {list.length > 0 && (
         <table>
-          <thead><tr><th>Rule</th><th>State</th><th className="r">Actions</th></tr></thead>
+          <thead><tr><th>{title === 'Rules' ? 'Rule' : 'Port forward'}</th><th>State</th><th className="r">Actions</th></tr></thead>
           <tbody>{list.slice(0, all ? undefined : shown).map(r => (
             <tr key={r.id}>
-              <td><b className="fw-name">{r.name}</b><span className="m fw-what">{r.action === 'pass' ? 'Allows' : r.action === 'reject' ? 'Refuses' : 'Blocks'} {r.name === r.what ? 'this' : r.what} on {r.where}</span></td>
+              <td><b className="fw-name">{r.name}</b><span className="m fw-what">{verbs[r.action] ?? r.action} {r.name === r.what ? 'this' : r.what} on {r.where}</span></td>
               <td>{r.on ? <Tag tone="ok">On</Tag> : <Tag tone="idle">Off</Tag>}</td>
               <td className="r fw-flip"><Button disabled={locked} aria-label={`Turn ${r.on ? 'off' : 'on'} ${r.name}`} onClick={() => flip(r)}>{r.on ? 'Turn off' : 'Turn on'}</Button></td>
             </tr>

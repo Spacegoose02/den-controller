@@ -25,6 +25,9 @@ type opn struct {
 	refuse, stuck bool // OPNsense refuses the value, or can't load it
 	deaf, cut     bool // it answers no more once a change is made
 	keeps, undos  int
+	old           bool // the helper is version 1
+	unloaded      bool // the firewall refused its rules
+	nat, natOn    bool // whether the key may switch port forwards, and the one there is
 	// Rules: whether the key may switch them, and the one rule as saved, before
 	// the change, and as loaded.
 	rules             bool
@@ -47,7 +50,7 @@ func (o *opn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	say := func(v any) { _ = json.NewEncoder(w).Encode(v) }
 	type m = map[string]any
 	path := strings.TrimPrefix(r.URL.Path, "/api/")
-	if get := r.Method == "GET"; get != (path == "core/menu/search" || path == "denundo/service/status" || path == "firewall/alias/export" || path == "firewall/filter/searchRule") {
+	if get := r.Method == "GET"; get != (path == "core/menu/search" || path == "denundo/service/status" || path == "firewall/alias/export" || path == "firewall/filter/searchRule" || path == "firewall/d_nat/searchRule") {
 		w.WriteHeader(400)
 		return
 	}
@@ -59,7 +62,11 @@ func (o *opn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if o.open {
 			id, left = fwChange, 80
 		}
-		say(m{"status": "ok", "version": 1, "ready": true, "open": o.open, "id": id, "left": left, "last": m{"id": fwChange, "result": o.result, "at": 1}})
+		if o.old {
+			say(m{"status": "ok", "version": 1, "ready": true, "open": o.open, "id": id, "left": left, "last": m{}})
+			return
+		}
+		say(m{"status": "ok", "version": 2, "ready": true, "loaded": !o.unloaded, "open": o.open, "id": id, "left": left, "last": m{"id": fwChange, "result": o.result, "at": 1}})
 	case "denundo/service/start/90":
 		o.open, o.saved, o.wasOn = true, o.content, o.on
 		say(m{"status": "started", "id": fwChange})
@@ -120,6 +127,23 @@ func (o *opn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !o.stuck {
 			o.loaded = o.on
 		}
+		say(m{"status": "OK\n\n"})
+	case "firewall/d_nat/searchRule":
+		if !o.nat {
+			w.WriteHeader(403)
+			return
+		}
+		say(m{"rows": []m{
+			{"uuid": "lockout_1", "is_automatic": true},
+			{"uuid": fwRule, "disabled": map[bool]string{true: "", false: "1"}[o.natOn], "nordr": "0", "interface": "wan", "%interface": "WAN", "ipprotocol": "inet", "%ipprotocol": "IPv4",
+				"protocol": "tcp", "%protocol": "TCP", "source.network": "", "source.not": "", "destination.network": "wanip", "destination.port": "8080",
+				"alias_meta_destination.network": []m{{"value": "wanip", "%value": "WAN address"}}, "target": "192.168.1.50", "local-port": "80", "descr": "Web"},
+		}})
+	case "firewall/d_nat/toggleRule/" + fwRule + "/1", "firewall/d_nat/toggleRule/" + fwRule + "/0":
+		o.natOn = strings.HasSuffix(path, "0")
+		say(m{"result": map[bool]string{true: "Enabled", false: "Disabled"}[o.natOn]})
+	case "firewall/d_nat/apply":
+		o.unloaded = o.stuck
 		say(m{"status": "OK\n\n"})
 	case "firewall/filter/flushInspectCache":
 		say(m{"status": "ok"})
@@ -208,7 +232,7 @@ func TestFirewall(t *testing.T) {
 	o.stuck = false
 
 	// Rules show and switch only when the key may do that.
-	if out = r.want(200, "GET", fw, nil); out["rules"] != nil || len(out["notes"].([]any)) != 1 {
+	if out = r.want(200, "GET", fw, nil); out["rules"] != nil || len(out["notes"].([]any)) != 2 {
 		t.Error(out)
 	}
 	flip := func(status int, what string) map[string]any {
@@ -217,7 +241,7 @@ func TestFirewall(t *testing.T) {
 	flip(422, "on")
 	o.rules = true
 	out = r.want(200, "GET", fw, nil)
-	if l := out["rules"].([]any); len(l) != 1 || len(out["notes"].([]any)) != 1 {
+	if l := out["rules"].([]any); len(l) != 1 || len(out["notes"].([]any)) != 2 {
 		t.Error(out)
 	} else if x := l[0].(map[string]any); x["on"] != false || x["name"] != "Keep out" || x["where"] != "LAN" || x["what"] != "IPv4 TCP from blocked to anything but W&N address port 443" {
 		t.Error(x)
@@ -237,7 +261,41 @@ func TestFirewall(t *testing.T) {
 	if o.undos != 1 || !o.on {
 		t.Error("a rule that wasn't loaded:", o.undos, o.on)
 	}
-	o.stuck, o.deaf = false, true
+	o.stuck = false
+
+	// Port forwards need a right of their own, and a helper that can tell
+	// whether the firewall took the change.
+	forward := func(status int, what string) map[string]any {
+		return r.want(status, "POST", fw, map[string]any{"do": what, "forward": fwRule})
+	}
+	forward(422, "on")
+	o.nat, o.old = true, true
+	if out = r.want(200, "GET", fw, nil); out["forwards"] != nil {
+		t.Error(out)
+	}
+	forward(422, "on")
+	o.old = false
+	out = r.want(200, "GET", fw, nil)
+	if l := out["forwards"].([]any); len(l) != 1 {
+		t.Error(out)
+	} else if x := l[0].(map[string]any); x["on"] != false || x["action"] != "forward" || x["name"] != "Web" || x["what"] != "IPv4 TCP to WAN address port 8080, to 192.168.1.50 port 80" {
+		t.Error(x)
+	}
+	if out = forward(200, "on"); out["open"].(map[string]any)["text"] != "Turn on the port forward “Web” (WAN)" || !o.natOn {
+		t.Error(out)
+	}
+	settle(200, "keep")
+	o.stuck, o.undos = true, 0
+	forward(422, "off")
+	if o.undos != 1 {
+		t.Error("a port forward that wasn't loaded stayed")
+	}
+	o.stuck, o.open = false, false
+	forward(422, "on") // the firewall still has rules that it can't load
+	if o.open {
+		t.Error("a change was started on top of rules that don't load")
+	}
+	o.unloaded, o.deaf = false, true
 	do(422, "add", "192.0.2.7")
 
 	log := r.want(200, "GET", "/api/audit", nil)["raw"].(string)

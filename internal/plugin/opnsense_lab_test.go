@@ -4,6 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"slices"
@@ -207,7 +211,7 @@ func TestOPNsenseLab(t *testing.T) {
 		must("keeping", opnKeep(ctx, r, h.ID))
 		ended("kept")
 	}
-	if s, _ := read(); s.Rules != nil || len(s.Notes) != 1 {
+	if s, _ := read(); s.Rules != nil || s.Forwards != nil || len(s.Notes) != 2 {
 		t.Errorf("a key without the right shows rules: %+v %v", s.Rules, s.Notes)
 	}
 	t.Logf("%+v", rule())
@@ -245,6 +249,95 @@ func TestOPNsenseLab(t *testing.T) {
 	keep()
 	must("turning the rule on", flip(RuleOn))
 	keep()
+
+	// A port forward, from the network outside to a web page on this computer.
+	page := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "it's the lab") }))
+	_ = page.Listener.Close()
+	if page.Listener, err = net.Listen("tcp", own+":8088"); err != nil {
+		t.Fatal(err)
+	}
+	page.Start()
+	defer page.Close()
+	outside := func() bool {
+		out, _ := exec.CommandContext(ctx, "ip", "netns", "exec", "outside", "python3", "-c",
+			"import urllib.request; print(urllib.request.urlopen('http://192.0.2.2:8080/', timeout=4).read().decode())").Output()
+		return strings.Contains(string(out), "it's the lab")
+	}
+	forward := func() FirewallRule {
+		t.Helper()
+		r.HTTP.CloseIdleConnections()
+		s, err := opnFirewall(ctx, r)
+		must("reading the port forwards", err)
+		for _, x := range s.Forwards {
+			if x.Name == "lab forward" {
+				return x
+			}
+		}
+		return FirewallRule{}
+	}
+	if forward().ID == "" {
+		var a struct{ Result, Status string }
+		must("adding a port forward", opnPost(ctx, r, "firewall/d_nat/addRule", map[string]any{"rule": map[string]any{
+			"disabled": "1", "interface": "wan", "ipprotocol": "inet", "protocol": "tcp", "destination": map[string]string{"network": "wanip", "port": "8080"},
+			"target": own, "local-port": "8088", "pass": "pass", "descr": "lab forward"}}, &a))
+		if a.Result != "saved" {
+			t.Fatalf("the port forward: %+v", a)
+		}
+	}
+	f := forward()
+	t.Logf("%+v", f)
+	turn := func(do string) {
+		t.Helper()
+		s, err := opnFirewall(ctx, r)
+		must("reading the port forwards", err)
+		x := FirewallChange{Do: do, Forward: f.ID}
+		must("preparing the port forward", x.Prepare(s))
+		t.Log(x.Say())
+		must("switching it", opnTry(ctx, r, x))
+		if s, err = opnFirewall(ctx, r); err != nil || !x.Done(s) {
+			t.Fatalf("it doesn't show: %v", err)
+		}
+	}
+	if f.On {
+		turn(RuleOff)
+		keep()
+	}
+	if outside() {
+		t.Error("the page can be reached without the port forward")
+	}
+	turn(RuleOn)
+	if !outside() {
+		t.Error("the port forward doesn't work")
+	}
+	h, err = opnHelper(ctx, r)
+	must("looking", err)
+	must("undoing", opnUndo(ctx, r, h.ID))
+	ended("undone")
+	if forward().On || outside() {
+		t.Error("the port forward is still there")
+	}
+	turn(RuleOn)
+	keep()
+	turn(RuleOff)
+	keep()
+	if outside() {
+		t.Error("the port forward still works after turning it off")
+	}
+
+	// The firewall refuses its rules, so nothing may be changed on top of that.
+	// The next reload that works removes this file.
+	if out, err := exec.CommandContext(ctx, "ssh", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
+		"root@192.168.1.1", "touch /tmp/rules.debug.error").CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	if err := try(ListAdd, "198.51.100.9"); err == nil || !strings.Contains(err.Error(), "nothing was changed") {
+		t.Errorf("a change on top of rules that don't load: %v", err)
+	}
+	var applied struct{ Status string }
+	must("reloading", opnPost(ctx, r, "firewall/filter/apply", struct{}{}, &applied))
+	if h, err := opnHelper(ctx, r); err != nil || h.unloaded() {
+		t.Errorf("after a reload that works: %+v %v", h, err)
+	}
 
 	// OPNsense's own refusal, for something Prepare would have stopped.
 	s2, l = read()

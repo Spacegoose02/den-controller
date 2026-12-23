@@ -23,12 +23,13 @@ func init() {
 }
 
 var opnChanges = Control{
-	Does: "add and remove addresses in the firewall's lists, and turn its rules on and off",
+	Does: "add and remove addresses in the firewall's lists, and turn its rules and port forwards on and off",
 	Setup: []string{
 		"Sign in to OPNsense as root, over SSH or at its console, and choose 8 for a shell. Paste the commands below. They put a small helper on the firewall that takes back a change when nobody keeps it in time. The last lines say whether it worked. If nothing happens, press Ctrl+C and paste them again.",
 		"In OPNsense, open System → Access → Users and add a second user such as den-control, with a scrambled password. Don't put it in the admins group, and leave the read-only user as it is.",
 		"Under Privileges, choose only these two: Den Controller: Undo, and Firewall: Alias: Edit. Save.",
 		"Optional: to also turn rules on and off, add Firewall: Rules. OPNsense has nothing narrower, so whoever has this key can also write new rules.",
+		"Optional: to also turn port forwards on and off, add Firewall: NAT: Destination NAT. The same goes for it.",
 		"Press the ticket icon next to the user to create an API key, and enter it here.",
 	},
 	Script: undo.Commands(),
@@ -79,10 +80,11 @@ func opnPost(ctx context.Context, c *Client, path string, in, out any) error {
 const (
 	opnAliases = "/ui/firewall/alias"
 	opnRules   = "/ui/firewall/filter"
+	opnNAT     = "/ui/firewall/d_nat"
 )
 
 // opnControl accepts a user that can use the undo helper, edit aliases and maybe
-// rules, and open nothing else.
+// rules and port forwards, and open nothing else.
 func opnControl(ctx context.Context, c *Client) error {
 	pages, err := opnPages(ctx, c)
 	if err != nil {
@@ -96,7 +98,7 @@ func opnControl(ctx context.Context, c *Client) error {
 			logout = true
 		case p.url == opnAliases, strings.HasPrefix(p.url, opnAliases+"/"):
 			aliases = true
-		case p.url != opnRules && !slices.Contains(opnLook, p.url):
+		case p.url != opnRules && p.url != opnNAT && !slices.Contains(opnLook, p.url):
 			extra = append(extra, p.name)
 		}
 	}
@@ -133,6 +135,7 @@ type opnUndoState struct {
 	Status, Message string
 	Version         int
 	Ready, Open     bool
+	Loaded          *bool // whether the firewall took its rules, since version 2
 	ID              string
 	Left            int
 	Last            struct {
@@ -140,6 +143,8 @@ type opnUndoState struct {
 		At         int64
 	}
 }
+
+func (h opnUndoState) unloaded() bool { return h.Loaded != nil && !*h.Loaded }
 
 func opnHelper(ctx context.Context, c *Client) (h opnUndoState, err error) {
 	if err = opnGet(ctx, c, "denundo/service/status", &h); err == nil && h.Status != "ok" {
@@ -153,7 +158,7 @@ func opnFirewall(ctx context.Context, c *Client) (*FirewallState, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &FirewallState{Ready: h.Ready && h.Version == 1, Lists: []AddressList{}, Notes: []string{}}
+	s := &FirewallState{Ready: h.Ready && h.Version >= 1, Lists: []AddressList{}, Notes: []string{}}
 	if h.Open {
 		s.Open = &FirewallOpen{ID: h.ID, Left: h.Left}
 	}
@@ -180,13 +185,20 @@ func opnFirewall(ctx context.Context, c *Client) (*FirewallState, error) {
 	slices.SortFunc(s.Lists, func(a, b AddressList) int {
 		return cmp.Or(natural(a.Name, b.Name), strings.Compare(a.ID, b.ID))
 	})
-	rows, err := opnRuleRows(ctx, c, "")
+	if err := opnReadRules(ctx, c, s); err != nil {
+		return nil, err
+	}
+	return s, opnReadForwards(ctx, c, s, h.Version)
+}
+
+func opnReadRules(ctx context.Context, c *Client, s *FirewallState) error {
+	rows, err := opnRuleRows(ctx, c, "filter", "")
 	if errors.Is(err, ErrAuth) {
 		s.Notes = append(s.Notes, "This key can't turn rules on and off. The steps under Controls say how to allow it.")
-		return s, nil
+		return nil
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	s.Rules = []FirewallRule{}
 	old := 0
@@ -202,7 +214,29 @@ func opnFirewall(ctx context.Context, c *Client) (*FirewallState, error) {
 	if old > 0 {
 		s.Notes = append(s.Notes, fmt.Sprintf("OPNsense keeps rules in its old format too (%d), which can't be switched from here.", old))
 	}
-	return s, nil
+	return nil
+}
+
+func opnReadForwards(ctx context.Context, c *Client, s *FirewallState, helper int) error {
+	rows, err := opnRuleRows(ctx, c, "d_nat", "")
+	if errors.Is(err, ErrAuth) {
+		s.Notes = append(s.Notes, "This key can't turn port forwards on and off. The steps under Controls say how to allow it.")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if helper < 2 { // it can't tell whether the firewall took the change
+		s.Notes = append(s.Notes, "To turn port forwards on and off, paste the commands under Controls on the firewall again. Its undo helper is from an older version.")
+		return nil
+	}
+	s.Forwards = []FirewallRule{}
+	for _, r := range rows {
+		if !r.is("is_automatic") {
+			s.Forwards = append(s.Forwards, r.forward())
+		}
+	}
+	return nil
 }
 
 // opnRow is a rule as OPNsense's own page gets it. The values are strings,
@@ -221,26 +255,28 @@ func (r opnRow) is(k string) bool { return !slices.Contains([]string{"", "0", "f
 // name prefers the name that OPNsense shows over the value that it stores.
 func (r opnRow) name(k string) string { return html.UnescapeString(cmp.Or(r.text("%"+k), r.text(k))) }
 
-// place describes a source or a destination.
-func (r opnRow) place(k string) string {
+// place describes a source, a destination or a target. It takes the names of
+// the fields with its network, its port and whether it means everything else.
+func (r opnRow) place(network, port, not string) string {
 	var names []string
-	list, _ := r["alias_meta_"+k+"_net"].([]any)
+	list, _ := r["alias_meta_"+network].([]any)
 	for _, x := range list {
 		if m, ok := x.(map[string]any); ok {
 			names = append(names, opnRow(m).name("value"))
 		}
 	}
-	s := cmp.Or(strings.Join(names, ", "), r.name(k+"_net"), "any")
-	if r.is(k + "_not") {
+	s := cmp.Or(strings.Join(names, ", "), r.name(network), "any")
+	if r.is(not) {
 		s = "anything but " + s
 	}
-	if p := r.name(k + "_port"); p != "" && p != "any" {
+	if p := r.name(port); p != "" && p != "any" {
 		s += " port " + p
 	}
 	return s
 }
 
-func (r opnRow) rule() FirewallRule {
+// where names the interfaces.
+func (r opnRow) where() string {
 	where := cmp.Or(strings.ReplaceAll(r.name("interface"), ",", ", "), "every interface")
 	if r.is("interfacenot") {
 		where = "all but " + where
@@ -248,20 +284,45 @@ func (r opnRow) rule() FirewallRule {
 	if d := r.text("direction"); d != "" && d != "in" { // in is what nearly every rule has
 		where += " (" + d + ")"
 	}
-	what := ""
+	return short(where)
+}
+
+// protocol is empty for a rule about everything.
+func (r opnRow) protocol() (what string) {
 	for _, k := range []string{"ipprotocol", "protocol"} {
 		if v := r.name(k); v != "" && !strings.EqualFold(v, "any") {
 			what += v + " "
 		}
 	}
-	what = short(what + "from " + r.place("source") + " to " + r.place("destination"))
-	return FirewallRule{ID: r.text("uuid"), On: r.is("enabled"), Action: r.text("action"), Where: short(where),
+	return
+}
+
+func (r opnRow) rule() FirewallRule {
+	what := short(r.protocol() + "from " + r.place("source_net", "source_port", "source_not") + " to " + r.place("destination_net", "destination_port", "destination_not"))
+	return FirewallRule{ID: r.text("uuid"), On: r.is("enabled"), Action: r.text("action"), Where: r.where(),
 		Name: cmp.Or(short(r.text("description")), what), What: what}
 }
 
-func opnRuleRows(ctx context.Context, c *Client, query string) ([]opnRow, error) {
+func (r opnRow) forward() FirewallRule {
+	what := r.protocol()
+	if from := r.place("source.network", "source.port", "source.not"); from != "any" {
+		what += "from " + from + " "
+	}
+	what += "to " + r.place("destination.network", "destination.port", "destination.not")
+	action := "except"
+	if !r.is("nordr") {
+		action = "forward"
+		what += ", to " + r.place("target", "local-port", "")
+	}
+	what = short(what)
+	return FirewallRule{ID: r.text("uuid"), On: !r.is("disabled"), Action: action, Where: r.where(),
+		Name: cmp.Or(short(r.text("descr")), what), What: what}
+}
+
+// opnRuleRows reads the rules of a page: filter or d_nat.
+func opnRuleRows(ctx context.Context, c *Client, page, query string) ([]opnRow, error) {
 	var x struct{ Rows []opnRow }
-	err := opnGet(ctx, c, "firewall/filter/searchRule"+query, &x)
+	err := opnGet(ctx, c, "firewall/"+page+"/searchRule"+query, &x)
 	return x.Rows, err
 }
 
@@ -271,8 +332,13 @@ var (
 )
 
 func opnTry(ctx context.Context, c *Client, x FirewallChange) error {
-	if id := cmp.Or(x.Rule, x.List); !opnUUID.MatchString(id) { // OPNsense would add a list with a new ID
+	if id := cmp.Or(x.Forward, x.Rule, x.List); !opnUUID.MatchString(id) { // OPNsense would add a list with a new ID
 		return errors.New("this can't be changed from here")
+	}
+	if h, err := opnHelper(ctx, c); err != nil {
+		return err
+	} else if h.unloaded() {
+		return errors.New("OPNsense can't load its own rules at the moment, so nothing was changed. Its warnings say why")
 	}
 	var h struct{ Status, Message, ID string }
 	if err := opnPost(ctx, c, fmt.Sprintf("denundo/service/start/%d", FirewallTry), struct{}{}, &h); err != nil {
@@ -285,7 +351,17 @@ func opnTry(ctx context.Context, c *Client, x FirewallChange) error {
 	if x.OfRule() {
 		change = opnSwitch
 	}
+	if x.Forward != "" {
+		change = opnForward
+	}
 	refused, err := change(ctx, c, x)
+	if err == nil {
+		// OPNsense says OK even when the firewall refused the rules and kept the
+		// old ones. No answer means that we're cut off, which shows soon enough.
+		if h, e := opnHelper(ctx, c); e == nil && h.unloaded() {
+			err = errUnused
+		}
+	}
 	if refused {
 		_ = opnKeep(ctx, c, h.ID) // nothing changed, so only the timer has to stop
 		return err
@@ -335,24 +411,15 @@ func opnSwitch(ctx context.Context, c *Client, x FirewallChange) (refused bool, 
 	if x.Do == RuleOn {
 		want, word = "1", "Enabled"
 	}
-	var a struct{ Result, Status string }
-	if err := opnPost(ctx, c, "firewall/filter/toggleRule/"+x.Rule+"/"+want, struct{}{}, &a); err != nil {
-		return false, err
+	if refused, err := opnToggle(ctx, c, "filter", x.Rule+"/"+want, word); err != nil {
+		return refused, err
 	}
-	if a.Result != word {
-		return true, errors.New("OPNsense refused the change")
-	}
-	if err := opnPost(ctx, c, "firewall/filter/apply", struct{}{}, &a); err != nil {
-		return false, err
-	}
-	if strings.TrimSpace(a.Status) != "OK" {
-		return false, errUnused
-	}
+	var a struct{ Status string }
 	// The numbers of the loaded rules are kept for five minutes otherwise.
 	if err := opnPost(ctx, c, "firewall/filter/flushInspectCache", struct{}{}, &a); err != nil {
 		return false, err
 	}
-	rows, err := opnRuleRows(ctx, c, "?show_all=1")
+	rows, err := opnRuleRows(ctx, c, "filter", "?show_all=1")
 	if err != nil {
 		return false, err
 	}
@@ -379,4 +446,32 @@ func opnSettle(ctx context.Context, c *Client, what, id string) error {
 		return errors.New(cmp.Or(short(a.Message), "the undo helper gave no reason"))
 	}
 	return nil
+}
+
+// opnForward turns a port forward on or off.
+func opnForward(ctx context.Context, c *Client, x FirewallChange) (refused bool, err error) {
+	disabled, word := "1", "Disabled" // the other way around than for a rule
+	if x.Do == RuleOn {
+		disabled, word = "0", "Enabled"
+	}
+	return opnToggle(ctx, c, "d_nat", x.Forward+"/"+disabled, word)
+}
+
+// opnToggle switches something on a page of rules and puts it to use. word is
+// what OPNsense says when it did.
+func opnToggle(ctx context.Context, c *Client, page, what, word string) (refused bool, err error) {
+	var a struct{ Result, Status string }
+	if err := opnPost(ctx, c, "firewall/"+page+"/toggleRule/"+what, struct{}{}, &a); err != nil {
+		return false, err
+	}
+	if a.Result != word {
+		return true, errors.New("OPNsense refused the change")
+	}
+	if err := opnPost(ctx, c, "firewall/"+page+"/apply", struct{}{}, &a); err != nil {
+		return false, err
+	}
+	if strings.TrimSpace(a.Status) != "OK" {
+		return false, errUnused
+	}
+	return false, nil
 }
