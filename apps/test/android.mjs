@@ -83,7 +83,6 @@ try {
   sh('am set-debug-app --persistent com.android.chrome')
   console.log('Chrome', sh('dumpsys package com.android.chrome').match(/versionName=(\S+)/)?.[1], 'on Android', sh('getprop ro.build.version.release').trim())
   adb('install', '-r', apk)
-  sh(`pm grant ${pkg} android.permission.POST_NOTIFICATIONS || true`)
   adb('logcat', '-c')
 
   // Before the phone trusts the certificate, the app says so.
@@ -162,16 +161,18 @@ try {
   picture('android-signed-in.png')
   console.log('ok: signed in')
 
-  // The service worker's notifications come from the app, not from Chrome.
-  const allowed = await main.evaluate(async () => {
+  // Android asks for the app, and the service worker's notifications then come from the app, not from Chrome.
+  await main.evaluate(async () => {
     await navigator.serviceWorker.register('/sw.js')
-    const r = await navigator.serviceWorker.ready
-    // Chrome passes this on to the app, which already has the permission.
-    const allowed = await Notification.requestPermission()
-    if (allowed === 'granted') await r.showNotification('Test alert')
-    return allowed
+    await navigator.serviceWorker.ready
+    void Notification.requestPermission().then(p => { document.documentElement.dataset.allowed = p })
   })
-  if (allowed !== 'granted') throw new Error('notifications are ' + allowed + ', although the app has the permission')
+  await until('Android to ask about notifications', () => /mCurrentFocus.*GrantPermissions/.test(sh('dumpsys window')))
+  picture('android-notification-question.png')
+  await tapWords('Allow')
+  const allowed = await until('the answer to reach the page', () => main.evaluate(() => document.documentElement.dataset.allowed))
+  if (allowed !== 'granted') throw new Error('notifications are ' + allowed + ', although Android allowed them')
+  await main.evaluate(async () => (await navigator.serviceWorker.ready).showNotification('Test alert'))
   await until('a notification from the app', () => sh('dumpsys notification --noredact').split('NotificationRecord(').some(n => n.includes('pkg=' + pkg) && n.includes('Test alert')))
   sh('cmd statusbar expand-notifications')
   await pause(1500)
@@ -190,9 +191,9 @@ try {
   try { picture('android-failed.png') } catch { /* the emulator may be gone */ }
   const all = adb('logcat', '-d')
   writeFileSync(join(shots, 'logcat.txt'), all)
-  console.log('in front:', sh('dumpsys activity activities | grep -m3 ResumedActivity'))
+  console.log('in front:', sh('dumpsys activity activities | grep -m3 ResumedActivity; dumpsys window | grep mCurrentFocus'))
   try { console.log('on screen:', words()) } catch { /* nothing to read */ }
-  console.log(all.split('\n').filter(l => /AndroidRuntime|TWALauncher|TwaLauncher|OriginVerif|AssetLink|spacegoose02|CertPath|cr_(CustomTab|Trusted)/.test(l)).slice(-60).join('\n'))
+  console.log(all.split('\n').filter(l => /AndroidRuntime|TWALauncher|TwaLauncher|OriginVerif|AssetLink|spacegoose02|CertPath|cr_(CustomTab|Trusted)|TWAConnectionPool|Background activity/.test(l)).slice(-60).join('\n'))
   writeFileSync(join(shots, 'controller.txt'), log.replace(/setup code: \S+/, 'setup code: (hidden)'))
   throw e
 } finally {

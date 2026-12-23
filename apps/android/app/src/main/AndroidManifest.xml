@@ -35,6 +35,21 @@
             </intent-filter>
         </activity>
 
+        <!-- Chrome hands notifications only to an app that says it can open the controller's address, and
+             that address isn't known in advance. Without BROWSABLE, links in other apps don't match this.
+             Older versions of Android would still offer the app for some, so it is off there. -->
+        <activity-alias
+            android:name=".AnyAddress"
+            android:enabled="@bool/takes_notifications"
+            android:exported="true"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="https" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- Opened by the icon's "Change address" shortcut, which needs it exported. -->
         <activity
             android:name=".SetupActivity"
