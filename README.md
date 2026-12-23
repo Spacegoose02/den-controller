@@ -109,7 +109,8 @@ Google can reach.
 The Updates page lists what has a newer version. It looks every hour with the read-only credentials. Updates come in
 four groups, and nothing installs across groups:
 
-- **Security:** packages that a server marks as security fixes. Only Procyon servers mark them.
+- **Security:** packages that a server marks as security fixes. Procyon servers mark them, and Proxmox nodes once
+  [server access](#servers) is set up.
 - **System:** operating systems, firmware and the other server packages.
 - **Docker:** containers and apps. You choose which ones to update.
 - **Plugins:** add-ons for Unraid, Procyon and other systems.
