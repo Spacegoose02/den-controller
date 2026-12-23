@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,9 +21,14 @@ import (
 )
 
 const (
-	IdleFor     = 30 * time.Minute
-	SessionFor  = 12 * time.Hour
-	ConfirmFor  = 5 * time.Minute
+	// The owner chose a full day without being asked again. The cookie ends
+	// sooner, when the browser closes.
+	SessionFor = 24 * time.Hour
+	IdleFor    = SessionFor
+	ConfirmFor = SessionFor
+	// RecentFor is for changes to the sign-in itself, which could lock the
+	// owner out if someone else made them on an open browser.
+	RecentFor   = 5 * time.Minute
 	MinPassword = 12
 )
 
@@ -283,6 +289,45 @@ func (a *Auth) StartSession(u *User, ip, agent string) (string, error) {
 	return tok, err
 }
 
+// Mark is what a browser may remember about its session after the session's
+// own cookie is gone. It can't be used to sign in.
+func Mark(tok string) string { return mark(sha(tok)) }
+
+func mark(hash []byte) string { return hex.EncodeToString(sha("mark:" + string(hash))) }
+
+// EndMarked ends the user's session with this mark, if there is one.
+func (a *Auth) EndMarked(u *User, m string) error {
+	rows, err := a.db.Query(`SELECT id,hash FROM sessions WHERE user_id=?`, u.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var found int64
+	for rows.Next() {
+		var id int64
+		var hash []byte
+		if err := rows.Scan(&id, &hash); err != nil {
+			return err
+		}
+		if mark(hash) == m {
+			found = id
+		}
+	}
+	if err := rows.Err(); err != nil || found == 0 {
+		return err
+	}
+	rows.Close()
+	return a.EndSession(found)
+}
+
+// Alive reports whether a session still exists.
+func (a *Auth) Alive(id int64) bool {
+	var n int
+	now := a.now().Unix()
+	return a.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE id=? AND seen_at>=? AND created_at>=?`, id,
+		now-int64(IdleFor.Seconds()), now-int64(SessionFor.Seconds())).Scan(&n) == nil && n > 0
+}
+
 // Check finds the session for a cookie. active is false for the page's own
 // refreshes, which must not keep an unattended session alive.
 func (a *Auth) Check(tok string, active bool) (*Session, error) {
@@ -312,8 +357,12 @@ func (a *Auth) Check(tok string, active bool) (*Session, error) {
 	return &Session{ID: id, User: u, ConfirmedAt: time.Unix(confirmed, 0)}, nil
 }
 
-// Confirmed reports whether the owner proved who they are recently.
+// Confirmed reports whether the owner proved who they are within a day, by
+// signing in or by confirming.
 func (a *Auth) Confirmed(s *Session) bool { return a.now().Sub(s.ConfirmedAt) < ConfirmFor }
+
+// Recent reports whether that was only minutes ago.
+func (a *Auth) Recent(s *Session) bool { return a.now().Sub(s.ConfirmedAt) < RecentFor }
 
 func (a *Auth) markConfirmed(s *Session) error {
 	_, err := a.db.Exec(`UPDATE sessions SET confirmed_at=? WHERE id=?`, a.now().Unix(), s.ID)

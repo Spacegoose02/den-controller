@@ -14,6 +14,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -218,9 +219,9 @@ func TestOldConfirmationIsNotEnough(t *testing.T) {
 	_, rec := r.ready()
 	probe := map[string]string{"url": "http://192.0.2.1"}
 	r.want(200, "POST", "/api/probe", probe)
-	r.later(auth.ConfirmFor + time.Second)
-	for _, x := range []string{"POST /api/probe", "POST /api/systems", "PUT /api/systems/x", "DELETE /api/systems/x", "POST /api/vault/passphrase",
-		"DELETE /api/account/totp", "DELETE /api/account/passkeys/1", "POST /api/account/recovery", "POST /api/account/password",
+	r.later(auth.RecentFor + time.Second)
+	r.want(200, "POST", "/api/probe", probe) // signing in is enough for a day
+	for _, x := range []string{"DELETE /api/account/totp", "DELETE /api/account/passkeys/1", "POST /api/account/recovery", "POST /api/account/password",
 		"POST /api/account/totp/begin", "POST /api/account/totp", "POST /api/account/passkeys/begin", "POST /api/account/passkeys/finish"} {
 		m, p, _ := strings.Cut(x, " ")
 		if got, out := r.call(m, p, nil); got != 403 || out["code"] != "confirm" {
@@ -229,17 +230,89 @@ func TestOldConfirmationIsNotEnough(t *testing.T) {
 	}
 	r.want(403, "POST", "/api/confirm", map[string]string{"password": pass, "code": "nope"})
 	r.want(200, "POST", "/api/confirm", map[string]string{"password": pass, "code": rec[1].(string)})
-	r.want(200, "POST", "/api/probe", probe)
+	r.want(200, "POST", "/api/account/recovery", nil)
 }
 
-func TestIdleSessionEnds(t *testing.T) {
+func TestSignedInForADay(t *testing.T) {
 	r := newRig(t)
 	r.ready()
-	r.later(20 * time.Minute)
-	// The page's own refresh must not extend the session.
-	r.want(200, "GET", "/api/systems", nil, func(q *http.Request) { q.Header.Set("X-Den-Background", "1") })
-	r.later(31 * time.Minute)
+	r.later(23 * time.Hour) // without any use
+	r.want(200, "GET", "/api/systems", nil)
+	r.later(25 * time.Hour)
 	r.want(401, "GET", "/api/systems", nil)
+}
+
+// The cookie has no age, so it goes when the browser closes. The vault then
+// locks when that browser signs in again, but not when another device does.
+func TestVaultLocksAfterBrowserCloses(t *testing.T) {
+	r := newRig(t)
+	_, rec := r.ready()
+	open := func() bool { return r.want(200, "GET", "/api/vault", nil)["unlocked"] == true }
+	agent := func(a string) func(*http.Request) { return func(q *http.Request) { q.Header.Set("User-Agent", a) } }
+	// closed drops the cookies that a browser drops when it closes.
+	closed := func() {
+		t.Helper()
+		u, _ := url.Parse(r.ts.URL)
+		var kept []*http.Cookie
+		for _, c := range r.c.Jar.Cookies(u) {
+			if strings.HasSuffix(c.Name, "-last") {
+				kept = append(kept, c)
+			}
+		}
+		if len(kept) != 1 {
+			t.Fatalf("kept %v", kept)
+		}
+		r.fresh()
+		r.c.Jar.SetCookies(u, kept)
+		r.want(401, "GET", "/api/systems", nil)
+	}
+	n := 1
+	signIn := func(a string) {
+		t.Helper()
+		r.want(200, "POST", "/api/login", map[string]string{"name": "Sam", "password": pass, "code": rec[n].(string)}, agent(a))
+		n++
+	}
+	r.fresh()
+	signIn("computer")
+	r.want(200, "POST", "/api/vault/passphrase", map[string]string{"old": "", "new": "a vault passphrase"})
+	computer := r.c
+	r.fresh()
+	signIn("phone")
+	if !open() {
+		t.Error("signing in on another device locked the vault")
+	}
+	phone := r.c
+	r.c = computer
+	closed()
+	signIn("computer")
+	if open() {
+		t.Error("the vault stayed open after the browser closed")
+	}
+	again := r.c
+	r.c = computer
+	r.want(401, "GET", "/api/systems", nil)
+
+	// Signing out the device that opened it from another one locks it too.
+	r.c = phone
+	r.want(200, "POST", "/api/vault/unlock", map[string]string{"passphrase": "a vault passphrase"})
+	r.c = again
+	for _, s := range r.want(200, "GET", "/api/account", nil)["sessions"].([]any) {
+		if x := s.(map[string]any); x["agent"] == "phone" {
+			r.want(200, "DELETE", fmt.Sprintf("/api/account/sessions/%.0f", x["id"]), nil)
+		}
+	}
+	if open() {
+		t.Error("the vault stayed open after its device was signed out")
+	}
+}
+
+func TestSessionCookieHasNoAge(t *testing.T) {
+	r := newRig(t)
+	w := httptest.NewRecorder()
+	r.s.setCookie(w, httptest.NewRequest("GET", "/", nil), "den", "x", 0)
+	if c := w.Result().Cookies()[0]; c.MaxAge != 0 || !c.Expires.IsZero() || !c.HttpOnly {
+		t.Errorf("%+v", c)
+	}
 }
 
 func TestLongSessionEnds(t *testing.T) {

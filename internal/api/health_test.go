@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 )
 
 func TestHealth(t *testing.T) {
@@ -45,10 +44,4 @@ func TestHealth(t *testing.T) {
 	r.want(422, "POST", "/api/health/mute/x", map[string]int{"hours": 9999})
 	r.want(404, "GET", "/api/health/history/x?range=day", nil)
 	r.want(422, "GET", "/api/health/history/x?range=ages", nil)
-
-	// Where alerts go is worth proving that it's you.
-	r.later(10 * time.Minute)
-	if out := r.want(403, "PUT", "/api/health/notify", in); out["code"] != "confirm" {
-		t.Errorf("%v", out)
-	}
 }

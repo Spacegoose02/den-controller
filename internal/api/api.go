@@ -16,6 +16,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"rsc.io/qr"
@@ -49,6 +50,8 @@ type Server struct {
 	routes map[string]level
 	// onLock runs when the owner locks the vault by hand.
 	onLock []func()
+	// opener is the session that opened the vault. See lockOrphan.
+	opener atomic.Int64
 }
 
 type ctxKey struct{}
@@ -64,7 +67,8 @@ const (
 	open      level = iota // anyone
 	enrolling              // signed in, second factor may still be missing
 	member                 // signed in with a second factor set up
-	confirmed              // and proved it again in the last few minutes
+	confirmed              // and proved it, there or since, within a day
+	recent                 // and proved it in the last few minutes, for changes to the sign-in itself
 )
 
 type apiError struct {
@@ -119,10 +123,10 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/account/totp", enrolling, s.factorGuard(s.totpEnable))
 	h("POST /api/account/passkeys/begin", enrolling, s.factorGuard(s.passkeyBegin))
 	h("POST /api/account/passkeys/finish", enrolling, s.factorGuard(s.passkeyFinish))
-	h("DELETE /api/account/totp", confirmed, s.totpDisable)
-	h("DELETE /api/account/passkeys/{id}", confirmed, s.passkeyRemove)
-	h("POST /api/account/recovery", confirmed, s.recovery)
-	h("POST /api/account/password", confirmed, s.password)
+	h("DELETE /api/account/totp", recent, s.totpDisable)
+	h("DELETE /api/account/passkeys/{id}", recent, s.passkeyRemove)
+	h("POST /api/account/recovery", recent, s.recovery)
+	h("POST /api/account/password", recent, s.password)
 	h("DELETE /api/account/sessions/{id}", member, s.endSession)
 
 	h("GET /api/systems", member, func(http.ResponseWriter, *http.Request) (any, error) { return s.Systems.List() })
@@ -141,7 +145,7 @@ func (s *Server) Handler() http.Handler {
 	h("PUT /api/systems/{id}", confirmed, s.saveSystem)
 	h("DELETE /api/systems/{id}", confirmed, s.removeSystem)
 
-	// Controls need the vault's passphrase, which opens it for 15 minutes.
+	// Controls need the vault's passphrase, which opens it for a day.
 	h("PUT /api/systems/{id}/control", confirmed, s.setControl)
 	h("DELETE /api/systems/{id}/control", confirmed, s.dropControl)
 	h("POST /api/systems/{id}/actions", member, s.act)
@@ -256,8 +260,8 @@ func (s *Server) cookieName(r *http.Request) string {
 	return "den"
 }
 
-func (s *Server) setCookie(w http.ResponseWriter, r *http.Request, v string, age int) {
-	http.SetCookie(w, &http.Cookie{Name: s.cookieName(r), Value: v, Path: "/", MaxAge: age, HttpOnly: true, Secure: s.secure(r), SameSite: http.SameSiteStrictMode})
+func (s *Server) setCookie(w http.ResponseWriter, r *http.Request, name, v string, age int) {
+	http.SetCookie(w, &http.Cookie{Name: name, Value: v, Path: "/", MaxAge: age, HttpOnly: true, Secure: s.secure(r), SameSite: http.SameSiteStrictMode})
 }
 
 func (s *Server) wrap(l level, f handler) http.HandlerFunc {
@@ -279,6 +283,8 @@ func (s *Server) wrap(l level, f handler) http.HandlerFunc {
 		case l >= member && !ses.User.HasFactor():
 			err = fail(403, "add_factor", "add a passkey or an authenticator app first")
 		case l >= confirmed && !s.Auth.Confirmed(ses):
+			err = fail(403, "confirm", "confirm that it's you")
+		case l >= recent && !s.Auth.Recent(ses):
 			err = fail(403, "confirm", "confirm that it's you")
 		}
 		if err != nil {
@@ -391,12 +397,32 @@ func (s *Server) atOrigin(r *http.Request) bool {
 }
 
 func (s *Server) begin(w http.ResponseWriter, r *http.Request, u *auth.User) error {
+	// A browser that signs in again has closed since the last time, so end the
+	// session it had then.
+	last := s.cookieName(r) + "-last"
+	if c, err := r.Cookie(last); err == nil {
+		if err := s.Auth.EndMarked(u, c.Value); err != nil {
+			return err
+		}
+	}
+	s.lockOrphan()
 	tok, err := s.Auth.StartSession(u, s.clientIP(r), r.UserAgent())
 	if err != nil {
 		return err
 	}
-	s.setCookie(w, r, tok, int(auth.SessionFor/time.Second))
+	// Without an age, the browser drops the cookie when it closes.
+	s.setCookie(w, r, s.cookieName(r), tok, 0)
+	s.setCookie(w, r, last, auth.Mark(tok), int(auth.SessionFor/time.Second))
 	return nil
+}
+
+// lockOrphan locks the vault when the session that opened it is gone. The
+// controller can't see a browser close, only that it signs in again.
+func (s *Server) lockOrphan() {
+	if id := s.opener.Load(); id != 0 && !s.Auth.Alive(id) {
+		s.opener.Store(0)
+		s.Vault.Lock()
+	}
 }
 
 func (s *Server) setup(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -465,9 +491,10 @@ func (s *Server) passkeyLogin(w http.ResponseWriter, r *http.Request) (any, erro
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) (any, error) {
 	err := s.Auth.EndSession(session(r).ID)
+	s.opener.Store(0)
 	s.Vault.Lock()
 	s.AI.Forget(session(r).ID)
-	s.setCookie(w, r, "", -1)
+	s.setCookie(w, r, s.cookieName(r), "", -1)
 	s.note(r, "", "Sign out", "", err, "")
 	return nil, err
 }
@@ -509,7 +536,7 @@ func (s *Server) account(_ http.ResponseWriter, r *http.Request) (any, error) {
 
 func (s *Server) factorGuard(f handler) handler {
 	return func(w http.ResponseWriter, r *http.Request) (any, error) {
-		if ses := session(r); ses.User.HasFactor() && !s.Auth.Confirmed(ses) {
+		if ses := session(r); ses.User.HasFactor() && !s.Auth.Recent(ses) {
 			return nil, fail(403, "confirm", "confirm that it's you")
 		}
 		return f(w, r)
@@ -589,6 +616,7 @@ func (s *Server) password(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	err := s.Auth.ChangePassword(session(r), in.Password)
+	s.lockOrphan()
 	s.note(r, "", "Change password", "", err, "other devices were signed out")
 	return nil, err
 }
@@ -599,6 +627,7 @@ func (s *Server) endSession(_ http.ResponseWriter, r *http.Request) (any, error)
 		return nil, err
 	}
 	err = s.Auth.EndSession(id)
+	s.lockOrphan()
 	s.note(r, "", "Sign out a device", "", err, "")
 	return nil, err
 }
@@ -711,7 +740,9 @@ func (s *Server) vaultPassphrase(_ http.ResponseWriter, r *http.Request) (any, e
 		return nil, err
 	}
 	if !st.HasPassphrase {
-		err = s.Vault.SetPassphrase(in.New)
+		if err = s.Vault.SetPassphrase(in.New); err == nil {
+			s.opener.Store(session(r).ID)
+		}
 		s.note(r, "", "Set vault passphrase", "", err, "")
 		return nil, err
 	}
@@ -736,13 +767,15 @@ func (s *Server) vaultUnlock(_ http.ResponseWriter, r *http.Request) (any, error
 		return nil, err
 	}
 	if err = s.Vault.Unlock(in.Passphrase); err == nil {
+		s.opener.Store(session(r).ID)
 		ok()
 	}
-	s.note(r, "", "Unlock vault", "", err, "for 15 minutes")
+	s.note(r, "", "Unlock vault", "", err, "for a day, or until the browser signs in again")
 	return nil, err
 }
 
 func (s *Server) vaultLock(_ http.ResponseWriter, r *http.Request) (any, error) {
+	s.opener.Store(0)
 	s.Vault.Lock()
 	for _, f := range s.onLock {
 		f()
