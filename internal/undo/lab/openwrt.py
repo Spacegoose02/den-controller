@@ -206,6 +206,8 @@ def install(d):
     if not m:
         sys.exit("The commands didn't work:\n" + got.decode(errors="replace")[-1500:])
     d.password = m[1].decode()
+    if not d.live():  # rpcd has just started again
+        sys.exit("The helper doesn't answer")
 
 
 def test(d):
@@ -229,11 +231,22 @@ def test(d):
     check("a port in another VLAN is cut off from the first", d.live() and not d.passes("eth1", 0, "eth2", None))
     d.helper("undo", id=c)
     check("and back after an undo", d.ended(c, "undone") and d.passes("eth1", 0, "eth2", 0))
-    keep(d.try_(do="port", port="eth2", tagged=[20]))
-    keep(d.try_(do="port", port="eth1", untagged=20))
+    check("trunk", keep(d.try_(do="port", port="eth2", tagged=[20])) and keep(d.try_(do="port", port="eth1", untagged=20)))
     check("a VLAN leaves with its tag", d.passes("eth1", 0, "eth2", 20))
     check("and loses it at a plain port", d.passes("eth2", 20, "eth1", 0))
     check("nothing without the tag gets in", not d.passes("eth2", 0, "eth1", None))
+
+    before, quick = d.config(), []
+    for vlan in (30, 31, 32, 33):  # one right after the other
+        c = d.try_(do="add", vlan=vlan)
+        quick.append(d.live())
+        d.helper("undo" if vlan % 2 else "keep", id=c)
+        while not (s := d.look()) or s["open"]:
+            pass
+    check("changes in quick succession are all used", all(quick) and d.live())
+    for vlan in (30, 32):
+        keep(d.try_(do="remove", vlan=vlan))
+    check("and leave nothing behind", d.config() == before)
 
     for bad in [{"do": "port", "port": "eth9", "untagged": 1}, {"do": "port", "port": "eth1", "untagged": 77}, {"do": "port", "port": "eth1", "tagged": ["1;reboot"]},
                 {"do": "add", "vlan": 5000}, {"do": "remove", "vlan": 1}, {"do": "start"}, {"do": "wipe"}]:

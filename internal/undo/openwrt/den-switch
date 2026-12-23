@@ -342,23 +342,27 @@ if (command == 'list') {
     }
     printf('%J\n', out);
 } else if (command == 'watch') {
-    sleep(1000); // the answer to "try" goes out before the network changes
-    reload();
-    for (;;) {
-        let ended = locked(() => {
+    // One change can follow another within a second, so this may find a new one
+    // instead of none. The lock keeps "try" from counting on a timer that ends.
+    let loaded, ended = false;
+    while (!ended) {
+        sleep(1000); // the answer to "try" or "undo" goes out before the network changes
+        ended = locked(() => {
             let open = read(OPEN);
-            if (open && (open.undo || now() >= open.until)) {
-                settle(open.undo ? 'undone' : 'expired');
-                reload();
+            if (!open) {
+                bus.call('service', 'delete', { name: 'den-switch' });
                 return true;
             }
-            return !open;
+            if (open.id !== loaded) {
+                reload();
+                loaded = open.id;
+            } else if (open.undo || now() >= open.until) {
+                settle(open.undo ? 'undone' : 'expired');
+                reload();
+            }
+            return false;
         });
-        if (ended)
-            break;
-        sleep(1000);
     }
-    bus.call('service', 'delete', { name: 'den-switch' });
 } else if (command == 'boot') {
     locked(() => { if (fs.access(OPEN)) settle('restarted'); });
 }
