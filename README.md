@@ -143,5 +143,6 @@ DEN_DATA=./data DEN_KEYS=./keys DEN_HTTP=1 DEN_URL=http://localhost:8420 go run 
 - `internal/plugin`: one file for each type of system
 - `internal/systems`: polling and stored systems
 - `internal/auth`, `internal/vault`, `internal/audit`: sign-in, encrypted credentials, activity log
+- `internal/sshx`: the SSH client. It connects only to a server whose host key the caller already trusts
 - `internal/api`: every route, with the level of sign-in it needs
 - `web/src`: the web app. All colors, fonts and shapes come from `web/src/themes`
