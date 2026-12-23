@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react'
-import { api, ApiError, type Cert, type Guest, type Kind, type Node, type Store, type System } from './api'
+import { api, ApiError, type Cert, type Guest, type Kind, type Node, type Store, type System, type UPS } from './api'
 import { Controls, CredentialFields, GuestActions, JobError, JobTag } from './Controls'
 import { sections } from './extend'
 import { ago, Button, bytes, Card, Dialog, Field, Meter, Note, StateTag, Tag, uptime, useAction, when } from './ui'
@@ -110,6 +110,13 @@ const guestTag = (g: Guest) =>
 const storeTag = (s: Store) =>
   s.state === 'ok' ? <Tag tone="ok">OK</Tag> : s.state === 'warn' ? <Tag tone="warn">Warning</Tag> : s.state === 'bad' ? <Tag tone="bad">Problem</Tag> : <Tag tone="idle">Idle</Tag>
 
+const upsTag = (u: UPS) =>
+  u.state === 'online' ? <Tag tone="ok">On mains power</Tag>
+    : u.state === 'battery' ? <Tag tone="bad">On battery</Tag>
+      : u.state === 'low' ? <Tag tone="bad">Battery nearly empty</Tag>
+        : u.state === 'off' ? <Tag tone="warn">Switched off</Tag>
+          : <Tag tone="warn">Unknown</Tag>
+
 function Detail({ s, reload }: { s: System; reload: () => Promise<void> }) {
   const [gone, setGone] = useState(false)
   const { busy, error, run } = useAction()
@@ -146,6 +153,13 @@ function Detail({ s, reload }: { s: System; reload: () => Promise<void> }) {
           {d.nodes?.map(n => (
             <Card key={n.name} title={n.name || s.name} side={n.uptime > 0 ? 'Up ' + uptime(n.uptime) : ''}>
               {n.online ? <><Load n={n} />{n.note && <p className="m">Memory: {n.note}</p>}</> : <Tag tone="bad">Offline</Tag>}
+            </Card>
+          ))}
+          {d.ups?.map(u => (
+            <Card key={u.id} title={u.name} side={upsTag(u)}>
+              <div className="lr"><span>Battery</span><span className="num">{u.charge < 0 ? 'unknown' : Math.round(u.charge) + '%'}</span></div>
+              <div className="lr"><span>Time left on battery</span><span className="num">{u.runtime > 0 ? uptime(u.runtime) : 'unknown'}</span></div>
+              <Meter label="Load" value={u.load} />
             </Card>
           ))}
         </div>

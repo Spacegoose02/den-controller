@@ -110,13 +110,15 @@ type Issue struct {
 }
 
 type Snapshot struct {
-	Version  string   `json:"version"`
-	Summary  string   `json:"summary"`
-	Nodes    []Node   `json:"nodes"`
-	Guests   []Guest  `json:"guests"`
-	Stores   []Store  `json:"stores"`
-	Issues   []Issue  `json:"issues"`
-	Supplies []Supply `json:"supplies,omitempty"`
+	Version string  `json:"version"`
+	Summary string  `json:"summary"`
+	Nodes   []Node  `json:"nodes"`
+	Guests  []Guest `json:"guests"`
+	Stores  []Store `json:"stores"`
+	UPS     []UPS   `json:"ups"`
+	Issues  []Issue `json:"issues"`
+
+	Supplies []Supply `json:"supplies,omitempty"` // printers only
 }
 
 func (s *Snapshot) Warn(f string, a ...any) {

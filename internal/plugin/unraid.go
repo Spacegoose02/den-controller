@@ -202,6 +202,13 @@ type unraidDisk struct {
 	IsSpinning          *bool
 }
 
+// unraidUPS splits a status into apcupsd's words. Unraid passes on what apcupsd
+// says, but its API describes "On Battery" and the like, so both are read. On
+// its own, "Low Battery" doesn't say that the power is out.
+func unraidUPS(status string) []string {
+	return strings.Fields(strings.NewReplacer(",", " ", "ON BATTERY", "ONBATT", "LOW BATTERY", "LOWBATT", "REPLACE BATTERY", "REPLACEBATT").Replace(strings.ToUpper(status)))
+}
+
 func unraidFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 	s := &Snapshot{}
 	var info struct {
@@ -366,6 +373,23 @@ func unraidFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 				s.Bad("VM %s crashed", v.Name)
 			}
 			s.Guests = append(s.Guests, g)
+		}
+	}
+
+	var ups struct {
+		UPSDevices []struct {
+			ID, Name, Status string
+			Battery          struct{ ChargeLevel, EstimatedRuntime num }
+			Power            struct{ LoadPercentage num }
+		}
+	}
+	// Most servers have no UPS, and older versions can't say, so no answer isn't a problem.
+	if unraidQuery(ctx, c, `{upsDevices{id name status battery{chargeLevel estimatedRuntime} power{loadPercentage}}}`, &ups) == nil {
+		for _, u := range ups.UPSDevices {
+			words := unraidUPS(u.Status)
+			charge := float64(u.Battery.ChargeLevel)
+			s.addUPS(UPS{ID: "ups/" + u.ID, Name: u.Name, State: upsState(words, charge), Charge: charge,
+				Runtime: int64(u.Battery.EstimatedRuntime), Load: float64(u.Power.LoadPercentage), Detail: u.Status}, words)
 		}
 	}
 	if len(missing) > 0 {
