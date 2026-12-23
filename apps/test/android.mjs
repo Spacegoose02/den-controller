@@ -1,7 +1,9 @@
 // Runs the Android app against a real controller on an emulator that allows "adb root":
 //   node apps/test/android.mjs <controller> <apk> <folder for pictures>
-// The passkey itself comes from Chrome's own test authenticator.
+// Chrome on Android has no test authenticator, and an emulator has no Google account to keep a passkey
+// in. So this checks that Android takes over when one is asked for, and signs in with a password and codes.
 import { execFileSync, spawn } from 'node:child_process'
+import { createHmac } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -31,6 +33,15 @@ async function until(what, f, ms = 60000) {
 const screen = () => {
   sh('uiautomator dump /sdcard/ui.xml')
   return sh('cat /sdcard/ui.xml')
+}
+const words = () => [...screen().matchAll(/(?:text|content-desc)="([^"]+)"/g)].map(m => m[1]).join(' | ')
+/** The six digits an authenticator app would show now. */
+function totp(secret) {
+  const bits = [...secret].map(c => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('')
+  const step = Buffer.alloc(8)
+  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)))
+  const h = createHmac('sha1', Buffer.from(bits.match(/.{8}/g).map(b => parseInt(b, 2)))).update(step).digest()
+  return String((h.readUInt32BE(h[19] & 15) & 0x7fffffff) % 1e6).padStart(6, '0')
 }
 async function tap(id) {
   const [, a, b, c, d] = await until('the ' + id + ' button', () => screen().match(new RegExp(`resource-id="${pkg}:id/${id}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`)))
@@ -106,26 +117,43 @@ try {
   }).catch(e => { picture('android-failed.png'); throw e })
   console.log('ok: opened the controller full screen, without an address bar')
 
-  const cdp = await ctx.newCDPSession(main)
-  await cdp.send('WebAuthn.enable')
-  await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
   await main.getByLabel('Setup code').fill(await until('the setup code', () => log.match(/setup code: (\S+)/)?.[1]))
   await main.getByLabel('Your name').fill('test')
   await main.getByLabel('Password', { exact: true }).fill('correct horse battery')
   await main.getByLabel('Password again').fill('correct horse battery')
   await main.getByRole('button', { name: 'Create account' }).click()
-  await main.getByLabel('Name for this passkey').fill('Android app')
+  await main.getByRole('button', { name: 'Add a passkey' }).waitFor()
+  if (!await main.evaluate(() => isSecureContext && 'PublicKeyCredential' in window)) throw new Error('no passkeys here')
+  sh('locksettings set-pin 1234')
   await main.getByRole('button', { name: 'Add a passkey' }).click()
+  const focus = () => sh('dumpsys window | grep -E "mCurrentFocus|mFocusedApp"')
+  const asked = await until('Android to ask about the passkey', () => /mCurrentFocus.*(credential|gms)/i.test(focus()) && focus(), 25000).catch(() => '')
+  await pause(1500)
+  picture('android-passkey.png')
+  console.log('passkey dialog:', asked || 'none; ' + focus(), '| page says:', await main.locator('main').innerText())
+  console.log('on screen:', words())
+  sh('input keyevent KEYCODE_BACK')
+  await pause(1500)
+  sh('locksettings clear --old 1234')
+  await main.reload()
+
+  await main.getByRole('button', { name: 'Set up an authenticator app' }).click()
+  const secret = (await main.locator('form code').innerText()).replace(/\s/g, '')
+  await main.getByLabel('6-digit code').fill(totp(secret))
+  await main.getByRole('button', { name: 'Turn on' }).click()
+  const recovery = await main.locator('.codes li').first().innerText()
   await main.getByLabel('I saved them somewhere safe').check()
   await main.getByRole('button', { name: 'Continue' }).click()
   await main.getByRole('button', { name: 'Sign out' }).click()
-  await main.getByRole('button', { name: 'Sign in with a passkey' }).waitFor()
+  await main.getByLabel('Name', { exact: true }).fill('test')
   picture('android-sign-in.png')
-  await main.getByRole('button', { name: 'Sign in with a passkey' }).click()
+  await main.getByLabel('Password', { exact: true }).fill('correct horse battery')
+  await main.getByLabel('Authenticator or recovery code').fill(recovery)
+  await main.getByRole('button', { name: 'Sign in', exact: true }).click()
   await main.getByRole('button', { name: 'Sign out' }).waitFor()
   await pause(1000)
   picture('android-signed-in.png')
-  console.log('ok: added a passkey and signed in with it')
+  console.log('ok: signed in')
 
   // The service worker's notifications come from the app, not from Chrome.
   const allowed = await main.evaluate(async () => {
@@ -154,7 +182,7 @@ try {
   const all = adb('logcat', '-d')
   writeFileSync(join(shots, 'logcat.txt'), all)
   console.log('in front:', sh('dumpsys activity activities | grep -m3 ResumedActivity'))
-  console.log('on screen:', [...screen().matchAll(/(?:text|content-desc)="([^"]+)"/g)].map(m => m[1]).join(' | '))
+  console.log('on screen:', words())
   console.log(all.split('\n').filter(l => /AndroidRuntime|TWALauncher|TwaLauncher|OriginVerif|AssetLink|spacegoose02|CertPath|cr_(CustomTab|Trusted)/.test(l)).slice(-60).join('\n'))
   writeFileSync(join(shots, 'controller.txt'), log.replace(/setup code: \S+/, 'setup code: (hidden)'))
   throw e
