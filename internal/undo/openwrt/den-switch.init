@@ -1,0 +1,18 @@
+#!/bin/sh /etc/rc.common
+# Runs the undo timer of /usr/libexec/rpcd/den-switch while a change is open.
+
+START=11
+USE_PROCD=1
+
+# A change that was open during a power cut goes, before the network starts.
+boot() {
+    /usr/libexec/rpcd/den-switch boot
+}
+
+start_service() {
+    [ -e /etc/den-switch/open ] || return 0
+    procd_open_instance
+    procd_set_param command /usr/libexec/rpcd/den-switch watch
+    procd_set_param respawn 0 1 0
+    procd_close_instance
+}

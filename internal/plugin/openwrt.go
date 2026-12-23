@@ -48,6 +48,7 @@ echo "Password: $p"
 	ReadOnly: wrtReadOnly,
 	Fetch:    wrtFetch,
 	Updates:  wrtUpdates,
+	Control:  &wrtChanges,
 }
 
 var (

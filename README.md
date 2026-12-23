@@ -179,6 +179,30 @@ The helper is in [`internal/undo/helper`](internal/undo/helper). To take it off 
 `sh /usr/local/opnsense/scripts/den/install.sh remove` there as root. A fresh installation of OPNsense doesn't have it, so
 paste the commands again after one.
 
+### Changing OpenWrt switch ports
+
+With [controls](#controls) on, an OpenWrt device's page can divide its ports into VLANs, add and remove VLANs, and choose
+which ones each port carries. It needs OpenWrt 22.03 or newer and a switch that OpenWrt shows as separate ports (DSA).
+On older switches with `swconfig`, use LuCI.
+
+OpenWrt can take back a change by itself, but forgets to after a power cut. So the setup puts a small helper on the
+device. It works like the one for [OPNsense](#changing-opnsense): you have 90 seconds to press **Keep it**. If you don't,
+or if the device loses power in between, the old network settings come back.
+
+- The device can be out of reach for some seconds while it loads a change.
+- **Set up VLANs** moves every port and network of a bridge to VLAN 1, so all of them can still reach each other.
+- An undo puts back all of the device's network settings, also what somebody else changed during those 90 seconds.
+- If the same VLAN runs over several switches, change each of them. The controller doesn't do that for you.
+
+The helper is in [`internal/undo/openwrt`](internal/undo/openwrt). To take it off a device, run this there as root:
+
+```sh
+/etc/init.d/den-switch disable
+rm -rf /etc/den-switch /etc/init.d/den-switch /usr/libexec/rpcd/den-switch /usr/share/rpcd/acl.d/den-switch.json
+sed -i '/den-switch/d' /etc/sysupgrade.conf
+uci delete rpcd.dencontrol; uci commit rpcd; service rpcd restart; sync
+```
+
 ## Logs
 
 The Logs page shows what a server, container or app writes down. It follows along live, finds text, and can show only
@@ -234,6 +258,7 @@ the read-only one, and the controller refuses one that can do much more than it 
 | Proxmox VE | An API token with `VM.PowerMgmt` and `VM.Audit` only |
 | OPNsense | An API key of a second user with **Den Controller: Undo** and **Firewall: Alias: Edit**. To also turn rules on and off it needs **Firewall: Rules**, and for port forwards **Firewall: NAT: Destination NAT**. These could write new ones too, because OPNsense has nothing narrower, but the controller doesn't do that. See [Changing OPNsense](#changing-opnsense) |
 | Ringtail | An API token that can control servers, best from a separate account with Operate access. It could also send console commands and make backups, because Ringtail has nothing narrower, but the controller doesn't do that |
+| OpenWrt | A login that can use only the undo helper, which changes VLANs and nothing else. The commands that make it are on the page. See [Changing OpenWrt switch ports](#changing-openwrt-switch-ports) |
 | Printers | No credential, only a name to show the printer. Cancel jobs, and on printers that support it, pause, resume, and blink or beep |
 | Technitium DNS | A token whose user may change Allowed, Blocked, Cache, the zones you choose and, for pausing, Settings |
 | AdGuard Home | Its full login, because it has no other kind |

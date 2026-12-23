@@ -158,12 +158,12 @@ func opnFirewall(ctx context.Context, c *Client) (*FirewallState, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &FirewallState{Ready: h.Ready && h.Version >= 1, Lists: []AddressList{}, Notes: []string{}}
+	s := &FirewallState{Trial: Trial{Ready: h.Ready && h.Version >= 1}, Lists: []AddressList{}, Notes: []string{}}
 	if h.Open {
-		s.Open = &FirewallOpen{ID: h.ID, Left: h.Left}
+		s.Open = &OpenChange{ID: h.ID, Left: h.Left}
 	}
 	if h.Last.Result != "" {
-		s.Last = &FirewallLast{ID: h.Last.ID, Result: h.Last.Result, At: h.Last.At}
+		s.Last = &LastChange{ID: h.Last.ID, Result: h.Last.Result, At: h.Last.At}
 	}
 	var x struct {
 		Aliases struct{ Alias json.RawMessage }
@@ -331,7 +331,7 @@ var (
 	opnID   = regexp.MustCompile(`^[0-9a-f]{32}$`)
 )
 
-func opnTry(ctx context.Context, c *Client, x FirewallChange) error {
+func opnTry(ctx context.Context, c *Client, x *FirewallChange) error {
 	if id := cmp.Or(x.Forward, x.Rule, x.List); !opnUUID.MatchString(id) { // OPNsense would add a list with a new ID
 		return errors.New("this can't be changed from here")
 	}
@@ -341,7 +341,7 @@ func opnTry(ctx context.Context, c *Client, x FirewallChange) error {
 		return errors.New("OPNsense can't load its own rules at the moment, so nothing was changed. Its warnings say why")
 	}
 	var h struct{ Status, Message, ID string }
-	if err := opnPost(ctx, c, fmt.Sprintf("denundo/service/start/%d", FirewallTry), struct{}{}, &h); err != nil {
+	if err := opnPost(ctx, c, fmt.Sprintf("denundo/service/start/%d", TrySeconds), struct{}{}, &h); err != nil {
 		return err
 	}
 	if h.Status != "started" || !opnID.MatchString(h.ID) {
@@ -354,7 +354,7 @@ func opnTry(ctx context.Context, c *Client, x FirewallChange) error {
 	if x.Forward != "" {
 		change = opnForward
 	}
-	refused, err := change(ctx, c, x)
+	refused, err := change(ctx, c, *x)
 	if err == nil {
 		// OPNsense says OK even when the firewall refused the rules and kept the
 		// old ones. No answer means that we're cut off, which shows soon enough.

@@ -1,0 +1,368 @@
+#!/usr/bin/ucode
+// Changes switch ports and VLANs for Den Controller, and takes a change back
+// unless somebody confirms in time that everything still works. OpenWrt's own
+// undo doesn't survive a power cut: the device would start with the change.
+//
+// rpcd runs this as the ubus object den-switch. The service of the same name
+// runs "watch" while a change is open, and "boot" before the network starts.
+'use strict';
+
+import * as fs from 'fs';
+import { cursor } from 'uci';
+import { connect } from 'ubus';
+
+const VERSION = 1, SECONDS = 90;
+const CONFIG = '/etc/config/network', DIR = '/etc/den-switch';
+const OLD = DIR + '/network', OPEN = DIR + '/open', LAST = DIR + '/last';
+
+const bus = connect();
+// Changes that somebody staged on the command line stay out of this.
+const uci = cursor('/etc/config', '/var/run/den-switch');
+
+function now() { return clock(true)[0]; }
+function read(file) { let x; try { x = json(fs.readfile(file)); } catch (e) {} return type(x) == 'object' ? x : null; }
+function list(v) { return type(v) == 'array' ? v : split(trim(v ?? ''), /[ \t]+/); }
+function filled(v) { return filter(list(v), x => length(x) > 0); }
+
+// put replaces a file in one step, so that a power cut leaves the old or the new one.
+function put(file, text) {
+    let new = file + '.den-new';
+    if (fs.writefile(new, text) != length(text) || !fs.chmod(new, 0600) || fs.readfile(new) != text)
+        die('the device has no room to save this');
+    system('sync');
+    if (!fs.rename(new, file))
+        die('the device could not save this');
+    system('sync');
+}
+
+function sections(kind) {
+    let all = [];
+    uci.foreach('network', kind, s => { push(all, s); });
+    return all;
+}
+
+function vlans(bridge) {
+    return sort(filter(sections('bridge-vlan'), s => s.device == bridge && +s.vlan > 0), (a, b) => +a.vlan - +b.vlan);
+}
+
+// entry reads one port of a VLAN, such as lan1:t or lan2:u*.
+function entry(text) {
+    let m = match(text, /^([^:]+)(:(.*))?$/);
+    return m ? { name: m[1], tagged: index(m[3] ?? '', 't') >= 0, main: index(m[3] ?? '', '*') >= 0 } : null;
+}
+
+function entries(vlan) { return filter(map(filled(vlan.ports), entry), x => x); }
+
+// uses lists what stands on a bridge or on one of its VLANs.
+function uses(bridge) {
+    let all = [];
+    for (let s in sections('interface')) {
+        let d = s.device ?? s.ifname;
+        for (let one in filled(d))
+            if (one == bridge || index(one, bridge + '.') == 0)
+                push(all, { section: s['.name'], network: true, name: s['.name'], device: one });
+    }
+    for (let s in sections('device'))
+        for (let one in [...filled(s.ifname), ...filled(s.ports)])
+            if (one == bridge || index(one, bridge + '.') == 0)
+                push(all, { section: s['.name'], network: false, name: s.name ?? s['.name'], device: one });
+    return all;
+}
+
+// live reports whether the running network has the VLANs that are saved.
+function live(bridge, saved) {
+    let d = bus.call('network.device', 'status', { name: bridge });
+    if (!d)
+        return false;
+    let ways = v => { // which ports it has, and how
+        let all = {};
+        for (let e in entries(v))
+            all[e.name] = e.tagged ? 't' : 'u';
+        return all;
+    };
+    let run = {}, names = {}, n = 0;
+    for (let v in d['bridge-vlans'] ?? []) {
+        run[`${v.id}`] = ways(v);
+        n++;
+    }
+    for (let v in saved)
+        for (let name in ways(v))
+            names[name] = true;
+    for (let v in saved) {
+        let has = run[`${+v.vlan}`], want = ways(v);
+        if (!has)
+            return false;
+        for (let name in names) // the running one also lists Wi-Fi, which isn't saved here
+            if (has[name] != want[name])
+                return false;
+    }
+    return n == length(saved);
+}
+
+function describe(d) {
+    let saved = vlans(d.name), ports = {}, order = [];
+    let port = name => {
+        if (!ports[name]) {
+            ports[name] = { name, untagged: 0, tagged: [], odd: false, up: false, carrier: false };
+            push(order, name);
+        }
+        return ports[name];
+    };
+    for (let name in filled(d.ports))
+        port(name);
+    for (let v in saved)
+        for (let e in entries(v)) {
+            let p = port(e.name);
+            if (e.tagged) {
+                push(p.tagged, +v.vlan);
+                p.odd = p.odd || e.main;
+            } else {
+                p.odd = p.odd || p.untagged > 0; // more than one, which one port page can't show
+                p.untagged = +v.vlan;
+            }
+        }
+    for (let name in order) {
+        let s = bus.call('network.device', 'status', { name });
+        ports[name].up = !!s?.up;
+        ports[name].carrier = !!s?.carrier;
+    }
+    let on = uses(d.name);
+    return {
+        name: d.name, live: live(d.name, saved), ports: map(order, name => ports[name]),
+        vlans: map(saved, v => ({ id: +v.vlan, used: map(filter(on, u => u.device == d.name + '.' + v.vlan), u => u.name) })),
+        used: map(on, u => u.name),
+    };
+}
+
+function bridges() { return filter(sections('device'), s => s.type == 'bridge' && length(s.name ?? '') > 0); }
+
+function watching() {
+    let s = bus.call('service', 'list', { name: 'den-switch' });
+    for (let k, i in s?.['den-switch']?.instances ?? {})
+        if (i.running)
+            return true;
+    return false;
+}
+
+function state() {
+    let open = read(OPEN), last = read(LAST);
+    return {
+        version: VERSION,
+        ready: !!fs.access('/etc/rc.d/S11den-switch', 'x') && !!fs.access(DIR, 'w'),
+        open: open ? { id: open.id, left: max(0, open.until - now()) } : null,
+        last,
+        old: length(sections('switch')) > 0, // the kind of switch before DSA
+        bridges: map(bridges(), describe),
+    };
+}
+
+function vid(v) {
+    if (type(v) != 'int' || v < 1 || v > 4094)
+        die('a VLAN has a number from 1 to 4094');
+    return v;
+}
+
+// set gives a VLAN's ports their new entries. Nothing else about it changes.
+function set_ports(v, ports) {
+    if (length(ports))
+        uci.set('network', v['.name'], 'ports', ports);
+    else
+        uci.delete('network', v['.name'], 'ports');
+}
+
+const changes = {
+    port: (d, saved, a) => {
+        let untagged = a.untagged ?? 0, tagged = map(a.tagged ?? [], vid);
+        if (!length(saved))
+            die('this bridge has no VLANs yet');
+        if (untagged)
+            vid(untagged);
+        if (untagged in tagged)
+            die('a VLAN is either tagged or untagged on a port');
+        for (let id in [...tagged, ...(untagged ? [untagged] : [])])
+            if (!length(filter(saved, v => +v.vlan == id)))
+                die(`there is no VLAN ${id}`);
+        let known = filter(describe(d).ports, p => p.name == a.port)[0];
+        if (!known)
+            die('there is no such port');
+        if (known.odd)
+            die('this port has settings that can only be changed on the device');
+        for (let v in saved) {
+            let id = +v.vlan, spec = id == untagged ? a.port + ':u*' : id in tagged ? a.port + ':t' : null;
+            let ports = [], done = false;
+            for (let text in filled(v.ports)) {
+                if (entry(text)?.name != a.port)
+                    push(ports, text);
+                else if (spec && !done) {
+                    push(ports, spec);
+                    done = true;
+                }
+            }
+            if (spec && !done)
+                push(ports, spec);
+            set_ports(v, ports);
+        }
+        // Without this, a port in no VLAN at all would leave the bridge.
+        if (!(a.port in filled(d.ports)))
+            uci.set('network', d['.name'], 'ports', [...filled(d.ports), a.port]);
+    },
+    add: (d, saved, a) => {
+        let id = vid(a.vlan);
+        if (!length(saved))
+            die('this bridge has no VLANs yet');
+        if (length(filter(saved, v => +v.vlan == id)))
+            die(`VLAN ${id} is already there`);
+        let s = uci.add('network', 'bridge-vlan');
+        uci.set('network', s, 'device', d.name);
+        uci.set('network', s, 'vlan', `${id}`);
+    },
+    remove: (d, saved, a) => {
+        let id = vid(a.vlan), gone = filter(saved, v => +v.vlan == id);
+        if (!length(gone))
+            die(`there is no VLAN ${id}`);
+        if (length(gone) == length(saved))
+            die('this is the last VLAN');
+        let on = filter(uses(d.name), u => u.device == d.name + '.' + id);
+        if (length(on))
+            die(`${on[0].name} uses this VLAN`);
+        for (let v in gone)
+            uci.delete('network', v['.name']);
+    },
+    // Without VLANs, networks stand on the bridge itself. With them, they have
+    // to stand on one of its VLANs, so everything moves to VLAN 1.
+    start: (d, saved) => {
+        if (length(saved))
+            die('this bridge has VLANs already');
+        if (!length(filled(d.ports)))
+            die('this bridge has no ports');
+        if (d.vlan_filtering != null)
+            die('VLANs on this bridge can only be set up on the device');
+        for (let u in uses(d.name)) {
+            if (!u.network || u.device != d.name)
+                die(`${u.name} already uses ${u.device} in another way`);
+            uci.set('network', u.section, 'device', d.name + '.1');
+            uci.delete('network', u.section, 'ifname');
+        }
+        let s = uci.add('network', 'bridge-vlan');
+        uci.set('network', s, 'device', d.name);
+        uci.set('network', s, 'vlan', '1');
+        uci.set('network', s, 'ports', map(filled(d.ports), p => p + ':u*'));
+    },
+};
+
+// settle ends the open change. The caller holds the lock.
+function settle(result) {
+    let open = read(OPEN);
+    if (result != 'kept') {
+        let old = fs.readfile(OLD);
+        if (old == null || !open || length(old) != open.size)
+            result = 'damaged';
+        else
+            put(CONFIG, old);
+    }
+    put(LAST, sprintf('%J', { id: open?.id ?? '', result, at: time() }));
+    fs.unlink(OPEN);
+    system('sync');
+    fs.unlink(OLD); // it can hold passwords
+}
+
+// Starting to use the saved settings is what every tool on OpenWrt asks this way.
+function reload() { bus.call('service', 'event', { type: 'config.change', data: { package: 'network' } }); }
+
+function try_change(a) {
+    if (read(OPEN))
+        die('another change is still open');
+    if (!state().ready)
+        die('it is not set up completely');
+    let d = filter(bridges(), d => d.name == a.bridge)[0], change = changes[a.do ?? ''];
+    if (!change || !d)
+        die('there is no such bridge or change');
+    let old = fs.readfile(CONFIG), mode = fs.stat(CONFIG)?.mode;
+    change(d, vlans(d.name), a);
+
+    let f = fs.open('/dev/urandom', 'r'), id = hexenc(f.read(16));
+    f.close();
+    put(OLD, old);
+    put(OPEN, sprintf('%J', { id, until: now() + SECONDS, size: length(old) }));
+    system('/etc/init.d/den-switch start >/dev/null 2>&1');
+    for (let i = 0; i < 20 && !watching(); i++)
+        sleep(100);
+    if (!watching()) {
+        settle('kept'); // nothing changed yet
+        die('the timer did not start');
+    }
+    if (!uci.commit('network') || fs.readfile(CONFIG) == old) {
+        settle('undone');
+        die('the settings could not be saved');
+    }
+    if (mode)
+        fs.chmod(CONFIG, mode & 0777);
+    system('sync');
+    return { id };
+}
+
+function same(a) {
+    let open = read(OPEN);
+    if (!open || open.id !== a.id)
+        die('this change is no longer open');
+    return open;
+}
+
+const methods = {
+    state,
+    try: try_change,
+    keep: a => { same(a); settle('kept'); return {}; },
+    // The timer does it a moment later, so that this answer still gets out.
+    undo: a => { let open = same(a); open.undo = true; put(OPEN, sprintf('%J', open)); return {}; },
+};
+
+function locked(fn) {
+    fs.mkdir(DIR, 0700);
+    let f = fs.open('/var/run/den-switch.lock', 'w');
+    if (!f || !f.lock('x'))
+        die('it is busy');
+    let result = fn();
+    f.lock('u');
+    f.close();
+    return result;
+}
+
+const command = ARGV[0];
+if (command == 'list') {
+    print('{"state":{},"try":{"do":"","bridge":"","port":"","untagged":0,"tagged":[],"vlan":0},"keep":{"id":""},"undo":{"id":""}}\n');
+} else if (command == 'call') {
+    let out;
+    try {
+        let a = json(fs.stdin.read('all') || '{}'), method = methods[ARGV[1]];
+        if (!method)
+            die('there is no such method');
+        out = { status: 'ok', ...locked(() => method(a)) };
+    } catch (e) {
+        out = { status: 'failed', message: e.message };
+    }
+    printf('%J\n', out);
+} else if (command == 'watch') {
+    // One change can follow another within a second, so this may find a new one
+    // instead of none. The lock keeps "try" from counting on a timer that ends.
+    let loaded, ended = false;
+    while (!ended) {
+        sleep(1000); // the answer to "try" or "undo" goes out before the network changes
+        ended = locked(() => {
+            let open = read(OPEN);
+            if (!open) {
+                bus.call('service', 'delete', { name: 'den-switch' });
+                return true;
+            }
+            if (open.id !== loaded) {
+                reload();
+                loaded = open.id;
+            } else if (open.undo || now() >= open.until) {
+                settle(open.undo ? 'undone' : 'expired');
+                reload();
+            }
+            return false;
+        });
+    }
+} else if (command == 'boot') {
+    locked(() => { if (fs.access(OPEN)) settle('restarted'); });
+}
