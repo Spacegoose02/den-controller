@@ -12,6 +12,7 @@ DIR=${DEN_UNDO_DIR:-/conf/den-undo}
 CONFIG=${DEN_UNDO_CONFIG:-/conf/config.xml}
 RELOAD=${DEN_UNDO_RELOAD:-/usr/local/etc/rc.reload_all}
 REBOOT=${DEN_UNDO_REBOOT:-/usr/local/etc/rc.reboot}
+FAILED=${DEN_UNDO_FAILED:-/tmp/rules.debug.error} # OPNsense leaves this when the firewall refused its rules
 BOOTING=${DEN_UNDO_BOOTING:-/var/run/booting}
 HERE=$(cd "$(dirname "$0")" && pwd)
 SAVED=$DIR/config.xml
@@ -138,12 +139,14 @@ status)
 	[ -n "$now" ] && open=true
 	ready=false
 	valid "$CONFIG" && [ -x "$RELOAD" ] && [ -f "$HERE/restore.php" ] && ready=true
+	loaded=true
+	[ ! -e "$FAILED" ] || loaded=false
 	# After a power cut, files that weren't flushed can be empty.
 	left=$(cat "$LEFT" 2>/dev/null)
 	case "$left" in ''|*[!0-9]*) left=0 ;; esac
 	set -- $(cat "$LAST" 2>/dev/null)
 	case "$3" in ''|*[!0-9]*) set -- "" "" 0 ;; esac
-	reply "\"status\":\"ok\",\"version\":1,\"ready\":$ready,\"open\":$open,\"id\":\"$now\",\"left\":$left,\"last\":{\"id\":\"$1\",\"result\":\"$2\",\"at\":$3}"
+	reply "\"status\":\"ok\",\"version\":2,\"ready\":$ready,\"loaded\":$loaded,\"open\":$open,\"id\":\"$now\",\"left\":$left,\"last\":{\"id\":\"$1\",\"result\":\"$2\",\"at\":$3}"
 	;;
 *) fail "Unknown command" ;;
 esac

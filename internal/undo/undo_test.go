@@ -23,7 +23,7 @@ type firewall struct {
 
 type answer struct {
 	Status, Message, ID string
-	Ready, Open         bool
+	Ready, Open, Loaded bool
 	Left                int
 	Last                struct{ ID, Result string }
 }
@@ -66,7 +66,7 @@ func (f *firewall) run(args ...string) answer {
 	f.t.Helper()
 	c := exec.Command("sh", append([]string{filepath.Join(f.dir, "undo.sh")}, args...)...)
 	c.Env = append(os.Environ(), "PATH="+f.dir+":"+os.Getenv("PATH"), "DEN_UNDO_DIR="+f.dir+"/state",
-		"DEN_UNDO_CONFIG="+f.dir+"/config.xml", "DEN_UNDO_RELOAD="+f.dir+"/reload", "DEN_UNDO_REBOOT="+f.dir+"/reboot", "DEN_UNDO_BOOTING="+f.dir+"/booting")
+		"DEN_UNDO_CONFIG="+f.dir+"/config.xml", "DEN_UNDO_RELOAD="+f.dir+"/reload", "DEN_UNDO_REBOOT="+f.dir+"/reboot", "DEN_UNDO_BOOTING="+f.dir+"/booting", "DEN_UNDO_FAILED="+f.dir+"/failed")
 	out, err := c.Output()
 	if err != nil {
 		f.t.Fatalf("%v: %v", args, err)
@@ -103,8 +103,12 @@ func (f *firewall) wait(result string) {
 
 func TestKeep(t *testing.T) {
 	f := newFirewall(t)
-	if a := f.run("status"); !a.Ready || a.Open {
+	if a := f.run("status"); !a.Ready || a.Open || !a.Loaded {
 		t.Fatalf("status %+v", a)
+	}
+	f.write("failed", "")
+	if a := f.run("status"); a.Loaded {
+		t.Errorf("rules that didn't load: %+v", a)
 	}
 	id := f.start("30")
 	if a := f.run("start", "30"); a.Status != "failed" || !strings.Contains(a.Message, "still open") {
