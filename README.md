@@ -6,6 +6,7 @@ It watches Unraid, Proxmox VE and Procyon servers with read-only credentials. If
 can also start, stop and restart what runs there.
 
 - Status, load, containers, virtual machines, disks and problems for every server on one page
+- Every available update in one place: servers, packages, containers, apps and plugins
 - Start, stop and restart containers, apps and virtual machines, with a question before anything goes down
 - Sign-in with a passkey, or with a password plus an authenticator app
 - Credentials stored encrypted, and an activity log that shows tampering
@@ -67,6 +68,20 @@ chown -R 99:100 /mnt/user/appdata/den-controller
 The container stops with an explanation if it can't write to them.
 
 A controller hosted on Unraid goes offline when the array stops, because Docker stops with it.
+
+## Updates
+
+The Updates page lists what has a newer version. It looks every hour with the read-only credentials, and never installs
+anything. Each system reports what it knows, and the page says what a system couldn't tell:
+
+| System | What it shows | Good to know |
+|---|---|---|
+| Procyon | Apps, plugins, Procyon itself and the server's packages | Package updates need a Procyon release after v0.6.2. **Check now** makes Procyon ask the image registries again |
+| Proxmox VE | Packages on every node | Older versions show a read-only token only Proxmox's own packages. Updates inside guests aren't visible |
+| Unraid | Unraid itself, containers and plugins | Containers and plugins come from Unraid's own checks, which you turn on under Settings → Notifications |
+
+For Unraid itself, the controller asks Unraid's release server (`releases.unraid.net`) and sends only the installed
+version.
 
 ## Controls
 

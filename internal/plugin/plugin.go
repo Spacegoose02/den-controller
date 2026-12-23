@@ -36,6 +36,9 @@ type Kind struct {
 	// ReadOnly checks what the credential may do. It returns ErrTooPowerful
 	// when it can change things and ErrUnverified when the system won't say.
 	ReadOnly func(context.Context, *Client) error `json:"-"`
+	// Updates lists what has a newer version. With now set, the system checks
+	// again first, if a read-only credential can ask for that.
+	Updates func(ctx context.Context, c *Client, now bool) (*Updates, error) `json:"-"`
 	// Fetch reads the current state.
 	Fetch func(context.Context, *Client) (*Snapshot, error) `json:"-"`
 }

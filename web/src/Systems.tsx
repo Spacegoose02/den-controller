@@ -67,6 +67,7 @@ function SystemCard({ s }: { s: System }) {
   return (
     <Card title={<a href={'#//system/' + s.id}>{s.name}</a>} side={s.kindName}>
       <div className="lr wrap"><StateTag state={s.status.state} />{d?.summary && <span className="m">{d.summary}</span>}</div>
+      {s.updates > 0 && <a href="#/updates"><Tag tone="info" icon="up">{s.updates === 1 ? '1 update' : s.updates + ' updates'}</Tag></a>}
       {s.status.message && <p>{s.status.message}</p>}
       {old && s.status.goodAt && <p className="m">Last seen {ago(s.status.goodAt)}</p>}
       {!old && d?.nodes?.slice(0, 4).map(n => (

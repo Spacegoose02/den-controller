@@ -39,6 +39,7 @@ var Proxmox = Kind{
 	},
 	ReadOnly: proxmoxReadOnly,
 	Fetch:    proxmoxFetch,
+	Updates:  proxmoxUpdates,
 }
 
 var proxmoxID = regexp.MustCompile(`^[^\s!=@]+@[^\s!=@]+![A-Za-z0-9._-]+$`)

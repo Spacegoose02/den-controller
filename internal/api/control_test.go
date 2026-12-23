@@ -30,6 +30,10 @@ func (l *lab) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 		w.WriteHeader(401)
 	case p == "/access/permissions":
 		fmt.Fprintf(w, `{"data":{"/vms":{%s}}}`, perms)
+	case p == "/nodes":
+		io.WriteString(w, `{"data":[{"node":"n1","status":"online"}]}`)
+	case p == "/nodes/n1/apt/update":
+		io.WriteString(w, `{"data":[{"Package":"bash","OldVersion":"1","Version":"2"}]}`)
 	case p == "/version":
 		io.WriteString(w, `{"data":{"version":"9.2.1"}}`)
 	case p == "/cluster/resources":
@@ -168,4 +172,37 @@ func TestControls(t *testing.T) {
 	r.want(200, "PUT", at+"/control", cred("den@pve!power", "power-secret"))
 	r.want(200, "DELETE", at+"/control", nil)
 	r.want(422, "POST", at+"/actions", act("n1/qemu/100", "stop"))
+}
+
+func TestUpdates(t *testing.T) {
+	r := newRig(t)
+	r.ready()
+	ts := httptest.NewServer(&lab{state: "running"})
+	at := "/api/systems/" + r.want(200, "POST", "/api/systems", map[string]any{"kind": "proxmox", "name": "Lab", "url": ts.URL, "allowHttp": true,
+		"secrets": map[string]string{"tokenId": "den@pve!c", "token": "look-secret"}})["id"].(string)
+	wait := func(parts ...string) {
+		t.Helper()
+		var raw string
+		for range 200 {
+			_, out := r.call("GET", "/api/updates", nil)
+			raw, _ = out["raw"].(string)
+			ok := true
+			for _, p := range parts {
+				ok = ok && strings.Contains(raw, p)
+			}
+			if ok {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatalf("no %q in %s", parts, raw)
+	}
+	wait(`"busy":false`, `"name":"Lab"`, `"count":1`, `"to":"2"`)
+	if n := r.want(200, "GET", at, nil)["updates"]; n != float64(1) {
+		t.Errorf("count %v", n)
+	}
+	// After a failed check the old list stays, with the reason beside it.
+	ts.Close()
+	r.want(200, "POST", "/api/updates/check", nil)
+	wait(`"busy":false`, `"error":"connection refused`, `"to":"2"`)
 }

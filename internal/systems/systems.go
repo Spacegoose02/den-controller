@@ -44,6 +44,8 @@ type System struct {
 	Control bool   `json:"control"`
 	Status  Status `json:"status"`
 	Jobs    []Job  `json:"jobs,omitempty"`
+	// Updates is how many updates were found, or -1 while that is unknown.
+	Updates int `json:"updates"`
 	pin     string
 }
 
@@ -95,6 +97,8 @@ type running struct {
 	status Status
 	// How many checks have begun and ended.
 	begun, ended int
+	updates      Updates
+	pokeUpdates  chan struct{}
 }
 
 func New(ctx context.Context, db *sql.DB, v *vault.Vault) (*Manager, error) {
@@ -142,6 +146,7 @@ func (m *Manager) List() ([]System, error) {
 			list[i].Status = r.status
 		}
 		list[i].Jobs = m.jobsOf(list[i].ID)
+		list[i].Updates = m.count(list[i].ID)
 	}
 	return list, nil
 }
@@ -161,6 +166,7 @@ func (m *Manager) Get(id string) (System, error) {
 		s.Status = r.status
 	}
 	s.Jobs = m.jobsOf(id)
+	s.Updates = m.count(id)
 	return s, nil
 }
 
@@ -354,7 +360,8 @@ func (m *Manager) Refresh(id string) error {
 
 func (m *Manager) start(s System) {
 	ctx, cancel := context.WithCancel(m.root)
-	r := &running{cancel: cancel, poke: make(chan struct{}, 1), status: Status{State: "checking"}}
+	r := &running{cancel: cancel, poke: make(chan struct{}, 1), status: Status{State: "checking"},
+		pokeUpdates: make(chan struct{}, 1), updates: Updates{Busy: true}}
 	m.mu.Lock()
 	if old := m.live[s.ID]; old != nil {
 		old.cancel()
@@ -362,6 +369,7 @@ func (m *Manager) start(s System) {
 	m.live[s.ID] = r
 	m.mu.Unlock()
 	go m.poll(ctx, s, r)
+	go m.watchUpdates(ctx, s, r)
 }
 
 func (m *Manager) poll(ctx context.Context, s System, r *running) {

@@ -9,6 +9,8 @@
 - Starting and stopping uses a second credential, described by a plugin's `Control`. Its `Check` must refuse anything
   much stronger than `Act` needs. `systems.Act` runs only an action that the latest snapshot lists for that guest.
   Actions that take something down ask first in the web app.
+- A plugin's `Updates` only looks. When a system can't tell something, add a note, so an empty list never passes for "up
+  to date". Update IDs match guest IDs, so that installing can be added as a control later.
 - Vault groups: "always" holds read-only credentials and opens with the key file. "locked" needs the passphrase and is
   for anything that can change a system. Never put a powerful credential in "always".
 - Every route in `internal/api` names the sign-in level it needs. Sensitive ones use `confirmed`. Record changes in the

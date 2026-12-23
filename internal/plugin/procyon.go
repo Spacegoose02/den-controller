@@ -36,6 +36,7 @@ var Procyon = Kind{
 	},
 	ReadOnly: procyonReadOnly,
 	Fetch:    procyonFetch,
+	Updates:  procyonUpdates,
 }
 
 func procyonRPC(ctx context.Context, c *Client, method string, params, out any) error {

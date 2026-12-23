@@ -3,11 +3,13 @@ import { api, hooks, usePasskey, type Status } from './api'
 import { AddFactor, Login, RecoveryCodes, Setup } from './Entry'
 import { Systems } from './Systems'
 import { Activity, Settings, Themes } from './Settings'
+import { Updates } from './Updates'
 import { PassphraseForm } from './Vault'
 import { Button, Dialog, Field, Icon, Note, useAction, type IconName } from './ui'
 
 const pages: [string, string, IconName][] = [
   ['', 'Systems', 'server'],
+  ['updates', 'Updates', 'up'],
   ['activity', 'Activity', 'log'],
   ['themes', 'Themes', 'brush'],
   ['settings', 'Settings', 'gear'],
@@ -62,6 +64,7 @@ export function App() {
         {!isSecureContext && <Note tone="warn">This connection isn't encrypted, so others on your network could read what you type. Open the controller over https.</Note>}
         {error && <Note tone="bad">{error}</Note>}
         {page === '' && <Systems path={route} />}
+        {page === 'updates' && <Updates />}
         {page === 'activity' && <Activity />}
         {page === 'themes' && <Themes />}
         {page === 'settings' && <Settings st={st} showCodes={setCodes} />}

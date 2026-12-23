@@ -8,6 +8,7 @@ const paths = {
   info: 'M12 3a9 9 0 100 18 9 9 0 000-18M12 11v5M12 8h.01',
   idle: 'M9 6v12M15 6v12',
   stopped: 'M7 7h10v10H7z',
+  up: 'M12 20V5M5 12l7-7 7 7',
   play: 'M8 5l11 7-11 7z',
   server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',
   log: 'M5 6h14M5 12h14M5 18h9',

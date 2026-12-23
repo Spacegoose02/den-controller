@@ -131,12 +131,19 @@ section > h2.onbg { margin: 8px 0; }
 .acts dialog { text-align: left; }
 .acts .btn { padding: 6px 12px; min-height: 36px; }
 
+.pad { display: grid; gap: 12px; padding: 12px 16px 16px; }
+.notes { display: grid; gap: 6px; padding-left: 1.2em; }
+.pkgs { display: grid; gap: 8px; margin: 8px 0; list-style: none; }
+summary { cursor: pointer; min-height: 28px; }
+.only-phone { display: none; }
+
 @media (max-width: 760px) {
   #top { position: static; }
   #top nav { order: 3; flex: 1 0 100%; }
   #top .quiet { margin-left: auto; }
   nav a { flex: 1; flex-direction: column; justify-content: center; gap: 2px; min-height: 52px; padding: 4px; font-size: .85em; }
   .hide { display: none; }
+  .only-phone { display: block; white-space: nowrap; }
   .acts { gap: 6px; } td b ~ .st { white-space: normal; }
   .acts .btn { width: 44px; min-height: 44px; padding: 0; justify-content: center; } .acts .btn span { display: none; }
   th, td { padding: 8px; } :is(th, td):first-child { padding-left: 12px; } :is(th, td):last-child { padding-right: 12px; }

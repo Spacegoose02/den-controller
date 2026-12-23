@@ -32,6 +32,7 @@ var Unraid = Kind{
 	},
 	ReadOnly: unraidReadOnly,
 	Fetch:    unraidFetch,
+	Updates:  unraidUpdates,
 }
 
 // num reads numbers that Unraid sends as either JSON numbers or strings.

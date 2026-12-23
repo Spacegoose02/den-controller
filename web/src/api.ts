@@ -101,8 +101,16 @@ export type Snapshot = {
 export type State = 'checking' | 'ok' | 'warn' | 'bad' | 'down' | 'auth' | 'cert'
 export type System = {
   id: string; kind: string; kindName: string; name: string; url: string; pinned: boolean; verified: boolean
-  control: boolean; jobs?: { guest: string; action: Action; error?: string }[]
+  updates: number; control: boolean; jobs?: { guest: string; action: Action; error?: string }[]
   status: { state: State; message?: string; checkedAt?: number; goodAt?: number; data?: Snapshot }
+}
+export type Update = {
+  id: string; kind: 'os' | 'packages' | 'container' | 'app' | 'plugin'; name: string; from?: string; to?: string
+  count?: number; security?: number; note?: string
+  packages?: { name: string; from?: string; to: string; security?: boolean }[]
+}
+export type SystemUpdates = {
+  id: string; name: string; kindName: string; url: string; busy: boolean; error?: string; goodAt?: number; items: Update[]; notes: string[]
 }
 export type CredentialField = { name: string; label: string; help: string; secret: boolean }
 export type Kind = {
