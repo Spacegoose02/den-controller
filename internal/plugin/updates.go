@@ -28,6 +28,7 @@ type Update struct {
 	Security int       `json:"security,omitempty"`
 	Packages []Package `json:"packages,omitempty"` // may be fewer than Count
 	Note     string    `json:"note,omitempty"`
+	Can      bool      `json:"can,omitempty"` // whether it can be installed from here; the manager sets it
 }
 
 type Package struct {

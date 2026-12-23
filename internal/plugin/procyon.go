@@ -27,18 +27,26 @@ var Procyon = Kind{
 	},
 	Fields: []Field{{Name: "token", Label: "Access token", Help: "Starts with procyon_", Secret: true}},
 	Control: &Control{
+		Does: "start, stop, restart and update things",
 		Setup: []string{
 			"In Procyon, open Settings → AI agents.",
-			"Create a second token with the access \"Start and stop\". If that choice is missing, update Procyon first.",
+			"Create a second token with the access \"Start, stop and update\". Choose \"Start and stop\" if you don't want to install updates from here.",
+			"If neither is there, update Procyon first.",
 			"Copy the token: Procyon shows it once.",
 		},
 		Fields: []Field{{Name: "token", Label: "Access token", Help: "Starts with procyon_", Secret: true}},
 		Check:  procyonCheck,
 		Act:    procyonAct,
+
+		Install:  procyonInstall,
+		Installs: []string{"app"},
+
+		InstallNote: "Procyon checks that it works afterwards, and goes back to the old version if it doesn't.",
 	},
 	ReadOnly: procyonReadOnly,
 	Fetch:    procyonFetch,
 	Updates:  procyonUpdates,
+	Logs:     procyonLogs,
 }
 
 func procyonRPC(ctx context.Context, c *Client, method string, params, out any) error {
@@ -122,14 +130,46 @@ func procyonAct(ctx context.Context, c *Client, id, action string) error {
 	return err
 }
 
-type procyonTools struct {
-	Tools []struct {
-		Name        string
-		Annotations struct{ ReadOnlyHint *bool }
-		InputSchema struct {
-			Properties struct{ Action struct{ Enum []string } }
-		}
+const procyonUpdate = "updates_update"
+
+// procyonInstall updates an app. Procyon checks the app's health afterwards
+// and goes back to the old version by itself if that fails.
+func procyonInstall(ctx context.Context, c *Client, id string) error {
+	kind, name, _ := strings.Cut(id, "/")
+	if kind != "app" || name == "" {
+		return errors.New("unknown app")
 	}
+	var r procyonTools
+	if err := procyonRPC(ctx, c, "tools/list", map[string]any{}, &r); err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(r.Tools, func(t procyonToolInfo) bool { return t.Name == procyonUpdate }) {
+		return errors.New("this system's token can only start and stop things. Under Controls, replace it with one that has the access \"Start, stop and update\"")
+	}
+	text, err := procyonCall(ctx, c, procyonUpdate, map[string]any{"app": name})
+	if err != nil {
+		return err
+	}
+	var res struct{ Outcome, Text string }
+	if json.Unmarshal([]byte(text), &res) != nil {
+		return errors.New("Procyon sent an answer the controller doesn't understand")
+	}
+	if res.Outcome != "updated" && res.Outcome != "current" {
+		return fmt.Errorf("Procyon said: %s", short(res.Text))
+	}
+	return nil
+}
+
+type procyonToolInfo struct {
+	Name        string
+	Annotations struct{ ReadOnlyHint *bool }
+	InputSchema struct {
+		Properties struct{ Action struct{ Enum []string } }
+	}
+}
+
+type procyonTools struct {
+	Tools []procyonToolInfo
 }
 
 func procyonCheck(ctx context.Context, c *Client) error {
@@ -142,6 +182,9 @@ func procyonCheck(ctx context.Context, c *Client) error {
 		if t.Annotations.ReadOnlyHint != nil && *t.Annotations.ReadOnlyHint {
 			continue
 		}
+		if t.Name == procyonUpdate {
+			continue // only useful next to app_action, which has to be there too
+		}
 		acts := t.InputSchema.Properties.Action.Enum
 		for _, a := range acts {
 			if !slices.Contains(slices.Collect(maps.Values(procyonActs[t.Name])), a) {
@@ -150,12 +193,12 @@ func procyonCheck(ctx context.Context, c *Client) error {
 			}
 		}
 		if len(acts) == 0 {
-			return fmt.Errorf("%w: it is a full-access token. Make one with the access \"Start and stop\"", ErrTooMuch)
+			return fmt.Errorf("%w: it is a full-access token. Make one with the access \"Start, stop and update\"", ErrTooMuch)
 		}
 		able = true
 	}
 	if !able {
-		return fmt.Errorf("%w: it is a read-only token. Make one with the access \"Start and stop\"", ErrReadOnly)
+		return fmt.Errorf("%w: it is a read-only token. Make one with the access \"Start, stop and update\"", ErrReadOnly)
 	}
 	return nil
 }

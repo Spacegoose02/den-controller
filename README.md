@@ -2,14 +2,17 @@
 
 One control panel for a home lab: servers, containers, virtual machines and storage, on a desktop or a phone.
 
-It watches Unraid, Proxmox VE and Procyon servers with read-only credentials. If you turn on controls for a server, it
-can also start, stop and restart what runs there.
+It watches Unraid, Proxmox VE and Procyon servers and Technitium DNS with read-only credentials, and AdGuard Home with
+none. If you turn on controls for a system, it can also start, stop, restart and update what runs there, or change its
+DNS names and blocking.
 
 - Status, load, containers, virtual machines, disks and problems for every server on one page
 - Alerts on your phone for a server that is down, a failing disk, high temperatures, full storage or a power cut
 - History of load, temperatures, storage and UPS status, for a day up to a year
 - Every available update in one place: servers, packages, containers, apps and plugins
+- Logs of every server, container and app, live and searchable, with passwords and tokens hidden
 - Start, stop and restart containers, apps and virtual machines, with a question before anything goes down
+- Pause ad blocking, change local names, and block or allow domains on Technitium DNS and AdGuard Home, with undo
 - Sign-in with a passkey, or with a password plus an authenticator app
 - Credentials stored encrypted, and an activity log that shows tampering
 - 58 themes: nuclear, retro, cyberpunk, modern and more
@@ -73,18 +76,20 @@ A controller hosted on Unraid goes offline when the array stops, because Docker 
 
 ## Updates
 
-The Updates page lists what has a newer version. It looks every hour with the read-only credentials, and never installs
-anything. Each system reports what it knows, and the page says what a system couldn't tell:
+The Updates page lists what has a newer version. It looks every hour with the read-only credentials. Each system reports what it knows, and the page says what a system couldn't tell:
 
 | System | What it shows | Good to know |
 |---|---|---|
 | Procyon | Apps, plugins, Procyon itself and the server's packages | Package updates need a Procyon release after v0.6.2. **Check now** makes Procyon ask the image registries again |
 | Proxmox VE | Packages on every node | Older versions show a read-only token only Proxmox's own packages. Updates inside guests aren't visible |
+| Technitium DNS | Technitium itself and its DNS apps | |
+| AdGuard Home | Nothing | It shows its version only to its full login |
 | Unraid | Unraid itself, containers and plugins | Containers and plugins come from Unraid's own checks, which you turn on under Settings → Notifications |
 
 For Unraid itself, the controller asks Unraid's release server (`releases.unraid.net`) and sends only the installed
 version.
 
+<<<<<<< HEAD
 ## Health and alerts
 
 The Health page shows every system's state, its open alerts and its history. Systems are checked every 30 seconds. The
@@ -109,6 +114,33 @@ is down, or that your internet connection is: those alerts arrive once it is bac
 
 A problem has to show in two checks before it becomes an alert, except for a power cut. You choose what reaches the
 phone, and can snooze an alert or mute a system while you work on it.
+=======
+With [controls](#controls) on, you can install some of them from the same page. It asks first, and updates on the same
+system go one after another:
+
+| What | How it's installed | If it goes wrong |
+|---|---|---|
+| Procyon apps | Procyon's own updater. The token needs the access "Start, stop and update", in Procyon releases after v0.6.2 | Procyon goes back to the old version by itself |
+| Unraid containers | The same script as the button on Unraid's Docker page | The page says so. Going back is up to you, so keep backups |
+
+Everything else opens on the system itself: Unraid and Procyon releases, server and Proxmox packages, and plugins. Those
+can need a restart or change the whole server, and no narrow credential covers them. The controller doesn't update its
+own container either.
+
+## Logs
+
+The Logs page shows what a server, container or app writes down. It follows along live, finds text, and can show only
+warnings and errors. It uses the read-only credentials and stores nothing.
+
+| System | What it shows | Good to know |
+|---|---|---|
+| Procyon | The system log, the kernel, Procyon itself, failed services, and each app and container | Procyon sends about 12 KB at a time. Search looks further back |
+| Proxmox VE | Every node's tasks, and what Proxmox did with each guest | A node's system log needs one more right, `Sys.Syslog`, in a role of its own on path `/`. Logs inside guests aren't visible |
+| Unraid | The files in `/var/log`, and each container | Unraid's API leaves out what a container writes to its error output |
+
+The controller hides passwords, tokens, keys and one-time codes, its own setup code included, before a log leaves it.
+It recognizes them by their name or shape, so one can still slip through. Read a log before you share it.
+>>>>>>> origin/main
 
 ## Controls
 
@@ -117,9 +149,11 @@ the read-only one, and the controller refuses one that can do much more than it 
 
 | System | What the control credential may do |
 |---|---|
-| Procyon | A token with the access "Start and stop" |
+| Procyon | A token with the access "Start, stop and update", or "Start and stop" to leave out updates |
 | Unraid | An API key with the Viewer role, plus Update for Docker and VMs. Unraid has nothing narrower |
 | Proxmox VE | An API token with `VM.PowerMgmt` and `VM.Audit` only |
+| Technitium DNS | A token whose user may change Allowed, Blocked, Cache, the zones you choose and, for pausing, Settings |
+| AdGuard Home | Its full login, because it has no other kind |
 
 These credentials are encrypted with a **vault passphrase** that isn't stored anywhere. The vault opens for 15 minutes
 when you enter it. If you lose the passphrase, the control credentials are gone and you have to make new ones.
@@ -127,6 +161,25 @@ when you enter it. If you lose the passphrase, the control credentials are gone 
 Virtual machines are asked to shut down cleanly and are never forced off. Every action and its result goes in the
 activity log. The controller has no buttons for its own container, as long as that is called `den-controller`, because
 nothing could start it again from here.
+
+## DNS servers
+
+With controls on, the page of a Technitium DNS or AdGuard Home server can pause blocking for up to an hour, change local
+names (A, AAAA and CNAME), block or allow domains, and clear the cache. It opens only while the vault is open.
+
+- A pause always ends by itself.
+- The controller reads the server again after every change and says so if the change doesn't show.
+- The last 10 changes to a server can be undone until the controller restarts.
+- It won't change or block the name in `DEN_URL`, so a mistake can't lock you out of the controller.
+- It never changes upstream servers, DHCP or other settings.
+
+Watching works like this:
+
+- **Technitium DNS** uses a token of a user without rights to change anything. Every 30 seconds the controller asks
+  Technitium to look up `localhost` and `example.com`. The check for a read-only token also tries to change a record that
+  doesn't exist in each zone the user can see, because Technitium doesn't list rights on single zones.
+- **AdGuard Home** has no read-only login, so the controller uses none. It asks for `use-application-dns.net`, which
+  AdGuard Home answers itself, and `example.com`. DNS has to be on port 53 at the same address as the web page.
 
 ## Settings
 
