@@ -46,7 +46,7 @@ export const StateTag = ({ state }: { state: State }) => {
   return <Tag tone={tone} icon={icon}>{word}</Tag>
 }
 
-type Btn = ButtonHTMLAttributes<HTMLButtonElement> & { look?: 'main' | 'danger' | 'quiet'; icon?: IconName }
+type Btn = ButtonHTMLAttributes<HTMLButtonElement> & { look?: 'main' | 'danger' | 'quiet'; icon?: IconName | { path: string } }
 export const Button = ({ look, icon, children, className, type = 'button', ...p }: Btn) => (
   <button type={type} className={['btn', look, className].filter(Boolean).join(' ')} {...p}>
     {(icon || look === 'danger') && <Icon name={icon ?? 'warn'} />}{children}
