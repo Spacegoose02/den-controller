@@ -1,7 +1,6 @@
 package plugin
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -10,23 +9,8 @@ import (
 )
 
 // Firewall describes how a kind of firewall changes its address lists and
-// switches its rules. All of it uses the control credential. A change that nobody keeps in time has to be
-// taken back by the firewall itself, because the change may have cut the
-// controller off.
-type Firewall struct {
-	Read func(context.Context, *Client) (*FirewallState, error)
-	// Try makes a change and leaves it open for FirewallTry seconds. It was
-	// already checked against a fresh Read. On an error, nothing is left open
-	// that the firewall doesn't take back.
-	Try func(context.Context, *Client, FirewallChange) error
-	// Keep and Undo settle the open change with this ID. Undo returns before
-	// the old settings are back.
-	Keep func(ctx context.Context, c *Client, id string) error
-	Undo func(ctx context.Context, c *Client, id string) error
-}
-
-// FirewallTry is how many seconds a change waits for somebody to keep it.
-const FirewallTry = 90
+// switches its rules.
+type Firewall = Tries[*FirewallState, *FirewallChange]
 
 var firewallKinds = map[string]Firewall{}
 
@@ -38,9 +22,7 @@ func FirewallOf(kind string) (f Firewall, ok bool) {
 }
 
 type FirewallState struct {
-	Ready bool          `json:"ready"` // whether a change could be taken back
-	Open  *FirewallOpen `json:"open"`  // the change that waits, if any
-	Last  *FirewallLast `json:"last"`  // how the change before it ended
+	Trial
 	Lists []AddressList `json:"lists"`
 	// Rules is nil when the credential may not switch rules. They are in the
 	// order in which the firewall tries them.
@@ -58,19 +40,6 @@ type FirewallRule struct {
 	Where  string `json:"where"`  // the interfaces
 	Name   string `json:"name"`   // the owner's description, or else What
 	What   string `json:"what"`   // the traffic it is about
-}
-
-type FirewallOpen struct {
-	ID   string `json:"id"`
-	Left int    `json:"left"` // seconds
-	Text string `json:"text"` // empty when the controller doesn't know
-}
-
-type FirewallLast struct {
-	ID     string `json:"id"`
-	Result string `json:"result"` // kept, undone, expired, restarted or damaged
-	At     int64  `json:"at"`
-	Text   string `json:"text"`
 }
 
 // AddressList is a named list that firewall rules refer to.
@@ -191,6 +160,9 @@ func (x FirewallChange) Done(s *FirewallState) bool {
 
 // Say describes the change for the activity log.
 func (x FirewallChange) Say() string {
+	if x.To.Name == "" && x.Of.Name == "" { // it wasn't about anything that is there
+		return ""
+	}
 	switch x.Do {
 	case ListAdd:
 		return fmt.Sprintf("Add %s to %s", x.Address, x.To.Name)

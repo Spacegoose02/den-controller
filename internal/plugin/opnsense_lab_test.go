@@ -110,7 +110,7 @@ func TestOPNsenseLab(t *testing.T) {
 	try := func(do, address string) error {
 		t.Helper()
 		s, l := read()
-		x := FirewallChange{Do: do, List: l.ID, Address: address}
+		x := &FirewallChange{Do: do, List: l.ID, Address: address}
 		must("preparing "+address, x.Prepare(s))
 		return opnTry(ctx, c, x)
 	}
@@ -199,7 +199,7 @@ func TestOPNsenseLab(t *testing.T) {
 		t.Helper()
 		s, err := opnFirewall(ctx, r)
 		must("reading the rules", err)
-		x := FirewallChange{Do: do, Rule: rule().ID}
+		x := &FirewallChange{Do: do, Rule: rule().ID}
 		must("preparing the rule", x.Prepare(s))
 		t.Log(x.Say())
 		return opnTry(ctx, r, x)
@@ -290,7 +290,7 @@ func TestOPNsenseLab(t *testing.T) {
 		t.Helper()
 		s, err := opnFirewall(ctx, r)
 		must("reading the port forwards", err)
-		x := FirewallChange{Do: do, Forward: f.ID}
+		x := &FirewallChange{Do: do, Forward: f.ID}
 		must("preparing the port forward", x.Prepare(s))
 		t.Log(x.Say())
 		must("switching it", opnTry(ctx, r, x))
@@ -341,7 +341,7 @@ func TestOPNsenseLab(t *testing.T) {
 
 	// OPNsense's own refusal, for something Prepare would have stopped.
 	s2, l = read()
-	bad := FirewallChange{Do: ListAdd, List: l.ID, Address: "not an address!", To: l}
+	bad := &FirewallChange{Do: ListAdd, List: l.ID, Address: "not an address!", To: l}
 	if err := opnTry(ctx, c, bad); err == nil || !strings.Contains(err.Error(), "refused the change") {
 		t.Errorf("a bad address: %v", err)
 	}

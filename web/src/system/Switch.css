@@ -1,0 +1,7 @@
+.switch-used { display: block; }
+.switch-add { grid-template-columns: minmax(0, 12rem) auto; align-items: start; justify-content: start; }
+.switch-add .btn { margin-top: calc(1.45rem + 4px); }
+.switch-tagged { border: 0; margin: 0; padding: 0; }
+.switch-tagged small { display: block; }
+.switch-act { white-space: nowrap; }
+.switch-act .btn { overflow-wrap: normal; }
