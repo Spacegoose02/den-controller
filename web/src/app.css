@@ -35,7 +35,8 @@ svg.i { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-
 }
 .brand { display: flex; align-items: center; gap: 10px; font-size: calc(1.25rem * var(--display-scale)); text-decoration: none; text-shadow: var(--text-glow); }
 .brand.big { justify-content: center; font-size: calc(1.7rem * var(--display-scale)); }
-nav { display: flex; gap: 4px; flex: 1; }
+nav { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
+nav.list { flex-direction: column; } nav.list a { color: var(--text); }
 nav a { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; color: var(--bar-muted); border-radius: var(--radius-sm); text-decoration: none; }
 nav a:hover { color: var(--bar-text); }
 nav a[aria-current] { background: var(--accent); color: var(--on-accent); box-shadow: var(--glow); font-weight: 700; }
@@ -135,7 +136,7 @@ section > h2.onbg { margin: 8px 0; }
 .notes { display: grid; gap: 6px; padding-left: 1.2em; }
 .pkgs { display: grid; gap: 8px; margin: 8px 0; list-style: none; }
 summary { cursor: pointer; min-height: 28px; }
-.only-phone { display: none; }
+.only-phone, nav a.only-phone { display: none; }
 
 @media (max-width: 760px) {
   #top { position: static; }
@@ -143,7 +144,10 @@ summary { cursor: pointer; min-height: 28px; }
   #top .quiet { margin-left: auto; }
   nav a { flex: 1; flex-direction: column; justify-content: center; gap: 2px; min-height: 52px; padding: 4px; font-size: .85em; }
   .hide { display: none; }
+  #top nav { flex-wrap: nowrap; }
   .only-phone { display: block; white-space: nowrap; }
+  nav a.only-phone { display: flex; } nav a.hide { display: none; }
+  nav.list a { flex-direction: row; justify-content: start; gap: 12px; padding: 0 12px; font-size: 1em; }
   .acts { gap: 6px; } td b ~ .st { white-space: normal; }
   .acts .btn { width: 44px; min-height: 44px; padding: 0; justify-content: center; } .acts .btn span { display: none; }
   th, td { padding: 8px; } :is(th, td):first-child { padding-left: 12px; } :is(th, td):last-child { padding-right: 12px; }

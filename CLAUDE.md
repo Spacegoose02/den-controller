@@ -19,3 +19,22 @@
   `themes.css` or `themes.json` by hand. `--bg-image` can hold several layers, so set it with `background-image`, not
   the `background` shorthand.
 - The interface pairs every status color with an icon and a word.
+
+## Adding a feature without editing shared files
+
+Several people add features at once, so each one goes in its own files. `init` functions and folders pick them up.
+
+- **A type of system:** a file in `internal/plugin` with `func init() { Register(MyKind) }`.
+- **API routes:** a file in `internal/api` with `func init() { feature(func(s *Server, h route) { h("GET /api/x", member, …) }) }`.
+  `s.Ctx` ends at shutdown and `s.DB` is the database. A test checks that every route needs a sign-in.
+- **Tables:** `db.Add("myfeature", "CREATE TABLE …")` from `init`. Steps run once each, in order. Never edit one that has
+  shipped; add another.
+- **Reaching a system:** `Systems.Open(id, vault.Always)` returns a ready client with the read-only credential, and
+  `vault.Locked` one with the control credential, which fails with the "locked" error until the vault is open.
+- **A page:** `web/src/pages/Name.tsx` exporting `page`. **A card on a system's page:** `web/src/system/Name.tsx`
+  exporting `section`. **A card in Settings:** `web/src/settings/Name.tsx` exporting `setting`. Types and order numbers
+  are in `web/src/extend.ts`. Phones show the first four pages, and the rest under More.
+- **Styles:** a CSS file next to the component, imported by it, with class names that start with the feature's name.
+- A power that the system's control credential doesn't need gets a credential of its own in the "locked" group, so that
+  no single credential can do everything.
+- Work on a branch and open a pull request. Merge it when its checks pass, never push to `main`.

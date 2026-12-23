@@ -20,10 +20,8 @@ import (
 
 const every = 30 * time.Second
 
-var Kinds = []plugin.Kind{plugin.Unraid, plugin.Proxmox, plugin.Procyon}
-
 func kind(id string) (plugin.Kind, bool) {
-	for _, k := range Kinds {
+	for _, k := range plugin.Kinds() {
 		if k.ID == id {
 			return k, true
 		}
@@ -168,6 +166,36 @@ func (m *Manager) Get(id string) (System, error) {
 	s.Jobs = m.jobsOf(id)
 	s.Updates = m.count(id)
 	return s, nil
+}
+
+// Open returns a system, its kind and a client that holds its credential, for
+// features that talk to a system themselves. Use vault.Always to look and
+// vault.Locked to change something; the second fails while the vault is
+// locked. The secrets are read now, so a vault that locks later doesn't stop
+// work that has begun. Close idle connections on the client when done.
+func (m *Manager) Open(id string, g vault.Group) (System, plugin.Kind, *plugin.Client, error) {
+	s, err := m.Get(id)
+	if err != nil {
+		return s, plugin.Kind{}, nil, err
+	}
+	k, _ := kind(s.Kind)
+	fields := k.Fields
+	if g == vault.Locked {
+		if k.Control == nil || !s.Control {
+			return s, k, nil, InputError{errors.New("turn on controls for this system first")}
+		}
+		if err := m.vault.Ready(); err != nil {
+			return s, k, nil, err
+		}
+		fields = k.Control.Fields
+	}
+	secrets := map[string]string{}
+	for _, f := range fields {
+		if secrets[f.Name], err = m.vault.Get(id, g, f.Name); err != nil {
+			return s, k, nil, err
+		}
+	}
+	return s, k, client(s.URL, s.pin, secrets), nil
 }
 
 // CleanURL accepts only a scheme, a host and a port.

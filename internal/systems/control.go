@@ -89,8 +89,7 @@ func (m *Manager) Act(id, guest, action string, done func(error)) (System, plugi
 	if err != nil {
 		return s, g, err
 	}
-	k, _ := kind(s.Kind)
-	if k.Control == nil || !s.Control {
+	if !s.Control {
 		return s, g, InputError{errors.New("turn on controls for this system first")}
 	}
 	if s.Status.Data == nil || slices.Contains([]string{"down", "auth", "cert"}, s.Status.State) {
@@ -105,14 +104,9 @@ func (m *Manager) Act(id, guest, action string, done func(error)) (System, plugi
 		return s, g, InputError{fmt.Errorf("%s can't do that right now", g.Name)}
 	}
 	// Read the credential now, because the vault may lock while the action runs.
-	if err := m.vault.Ready(); err != nil {
+	_, k, c, err := m.Open(id, vault.Locked)
+	if err != nil {
 		return s, g, err
-	}
-	secrets := map[string]string{}
-	for _, f := range k.Control.Fields {
-		if secrets[f.Name], err = m.vault.Get(id, vault.Locked, f.Name); err != nil {
-			return s, g, err
-		}
 	}
 
 	m.mu.Lock()
@@ -131,7 +125,7 @@ func (m *Manager) Act(id, guest, action string, done func(error)) (System, plugi
 	m.wait.Add(1)
 	go func() {
 		defer m.wait.Done()
-		err := m.act(k, s, secrets, guest, action)
+		err := m.act(k, s, c, guest, action)
 		done(err)
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -145,10 +139,9 @@ func (m *Manager) Act(id, guest, action string, done func(error)) (System, plugi
 	return s, g, nil
 }
 
-func (m *Manager) act(k plugin.Kind, s System, secrets map[string]string, guest, action string) error {
+func (m *Manager) act(k plugin.Kind, s System, c *plugin.Client, guest, action string) error {
 	ctx, cancel := context.WithTimeout(m.root, actFor)
 	defer cancel()
-	c := client(s.URL, s.pin, secrets)
 	c.HTTP.Timeout = actFor
 	defer c.HTTP.CloseIdleConnections()
 	err := k.Control.Act(ctx, c, guest, action)

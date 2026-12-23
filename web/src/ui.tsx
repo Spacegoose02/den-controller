@@ -9,6 +9,7 @@ const paths = {
   idle: 'M9 6v12M15 6v12',
   stopped: 'M7 7h10v10H7z',
   up: 'M12 20V5M5 12l7-7 7 7',
+  more: 'M4 6h16M4 12h16M4 18h16',
   play: 'M8 5l11 7-11 7z',
   server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',
   log: 'M5 6h14M5 12h14M5 18h9',
@@ -21,8 +22,8 @@ const paths = {
   sync: 'M20 11a8 8 0 00-14-4L4 9M4 4v5h5M4 13a8 8 0 0014 4l2-2M20 20v-5h-5',
 }
 export type IconName = keyof typeof paths
-export const Icon = ({ name }: { name: IconName }) => (
-  <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d={paths[name]} /></svg>
+export const Icon = ({ name }: { name: IconName | { path: string } }) => (
+  <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d={typeof name === 'string' ? paths[name] : name.path} /></svg>
 )
 
 type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'idle'
