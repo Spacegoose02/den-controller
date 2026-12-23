@@ -4,7 +4,7 @@ import { Button, Card, Field, Note, useAction } from './ui'
 
 const Frame = ({ title, children }: { title: string; children: ReactNode }) => (
   <><div id="strip" /><main className="entry">
-    <div className="disp brand big"><img src="/icons/icon.svg" alt="" width="44" height="44" />Den Controller</div>
+    <div className="disp brand big"><img src="/icons/icon-192.png" alt="" width="44" height="44" />Den Controller</div>
     <Card title={title}>{children}</Card>
   </main></>
 )

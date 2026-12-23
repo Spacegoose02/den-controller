@@ -59,7 +59,7 @@ export function App() {
     <>
       <div id="strip" />
       <header id="top">
-        <a href="#/" className="disp brand"><img src="/icons/icon.svg" alt="" width="28" height="28" />Den Controller</a>
+        <a href="#/" className="disp brand"><img src="/icons/icon-192.png" alt="" width="28" height="28" />Den Controller</a>
         <nav aria-label="Main">
           {pages.map((p, i) => link(p, i < inMenu ? undefined : 'hide'))}
           <a href="#/more" className="only-phone" aria-current={more || pages.indexOf(page) >= inMenu ? 'page' : undefined}><Icon name="more" /><span>More</span></a>
