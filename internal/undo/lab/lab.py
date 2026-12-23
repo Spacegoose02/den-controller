@@ -87,13 +87,19 @@ def prepare():
     print(fw("opnsense-version").strip())
     sh(f"tar -C {os.path.dirname(HERE)} -cf - helper lab | ssh {' '.join(SSH)} root@{FW} 'rm -rf /root/den; mkdir /root/den; tar -C /root/den -xf -'")
     print(fw("sh /root/den/helper/install.sh").strip())
-    keys = fw("php /root/den/lab/setup.php").strip().splitlines()[-1]
+    key = open("/root/.ssh/id_ed25519.pub").read().strip()
+    keys = fw(f"php /root/den/lab/setup.php '{key}'").strip().splitlines()[-1]
     json.loads(keys)
     with open(KEYS, "w") as f:
         f.write(keys)
     os.chmod(KEYS, 0o600)
-    print(fw("/usr/local/etc/rc.reload_all 2>&1").strip()[-600:])
+    print("restarting with the new settings")
+    subprocess.run(["ssh", *SSH, "root@" + FW, "reboot"], capture_output=True, timeout=60)
+    until(lambda: not reachable(), 60)
+    until(lambda: reachable() and up_ssh(), 300)
+    print(fw("ifconfig vtnet1 | grep inet; pfctl -sn | head -5; cat /root/.ssh/authorized_keys | wc -l", check=False).strip())
     outside()
+    until(online, 60)
     print("status:", api("denundo/service/status"))
     print("inside to outside:", online())
 
