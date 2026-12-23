@@ -1,0 +1,8 @@
+.dns-add { grid-template-columns: 1fr 1fr auto; align-items: start; }
+.card form.dns-add.one { grid-template-columns: 1fr auto auto; }
+.dns-add .btn { margin-top: calc(1.45rem + 4px); }
+.dns-acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+@media (max-width: 760px) {
+  .card form.dns-add, .card form.dns-add.one { grid-template-columns: 1fr; }
+  .dns-add .btn { margin-top: 0; }
+}

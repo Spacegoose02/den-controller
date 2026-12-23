@@ -117,7 +117,7 @@ export type SystemUpdates = {
 export type CredentialField = { name: string; label: string; help: string; secret: boolean }
 export type Kind = {
   id: string; name: string; example: string; setup: string[]
-  fields: CredentialField[]; control: { setup: string[]; fields: CredentialField[] } | null
+  fields: CredentialField[]; control: { does?: string; setup: string[]; fields: CredentialField[] } | null
 }
 export type Cert = { fingerprint: string; subject: string; expires: number; trusted: boolean }
 export type Account = {

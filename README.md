@@ -2,13 +2,15 @@
 
 One control panel for a home lab: servers, containers, virtual machines and storage, on a desktop or a phone.
 
-It watches Unraid, Proxmox VE and Procyon servers with read-only credentials. If you turn on controls for a server, it
-can also start, stop and restart what runs there.
+It watches Unraid, Proxmox VE and Procyon servers and Technitium DNS with read-only credentials, and AdGuard Home with
+none. If you turn on controls for a system, it can also start, stop and restart what runs there, or change its DNS names
+and blocking.
 
 - Status, load, containers, virtual machines, disks and problems for every server on one page
 - Every available update in one place: servers, packages, containers, apps and plugins
 - Logs of every server, container and app, live and searchable, with passwords and tokens hidden
 - Start, stop and restart containers, apps and virtual machines, with a question before anything goes down
+- Pause ad blocking, change local names, and block or allow domains on Technitium DNS and AdGuard Home, with undo
 - Sign-in with a passkey, or with a password plus an authenticator app
 - Credentials stored encrypted, and an activity log that shows tampering
 - 58 themes: nuclear, retro, cyberpunk, modern and more
@@ -79,6 +81,8 @@ anything. Each system reports what it knows, and the page says what a system cou
 |---|---|---|
 | Procyon | Apps, plugins, Procyon itself and the server's packages | Package updates need a Procyon release after v0.6.2. **Check now** makes Procyon ask the image registries again |
 | Proxmox VE | Packages on every node | Older versions show a read-only token only Proxmox's own packages. Updates inside guests aren't visible |
+| Technitium DNS | Technitium itself and its DNS apps | |
+| AdGuard Home | Nothing | It shows its version only to its full login |
 | Unraid | Unraid itself, containers and plugins | Containers and plugins come from Unraid's own checks, which you turn on under Settings → Notifications |
 
 For Unraid itself, the controller asks Unraid's release server (`releases.unraid.net`) and sends only the installed
@@ -108,6 +112,8 @@ the read-only one, and the controller refuses one that can do much more than it 
 | Procyon | A token with the access "Start and stop" |
 | Unraid | An API key with the Viewer role, plus Update for Docker and VMs. Unraid has nothing narrower |
 | Proxmox VE | An API token with `VM.PowerMgmt` and `VM.Audit` only |
+| Technitium DNS | A token whose user may change Allowed, Blocked, Cache, the zones you choose and, for pausing, Settings |
+| AdGuard Home | Its full login, because it has no other kind |
 
 These credentials are encrypted with a **vault passphrase** that isn't stored anywhere. The vault opens for 15 minutes
 when you enter it. If you lose the passphrase, the control credentials are gone and you have to make new ones.
@@ -115,6 +121,25 @@ when you enter it. If you lose the passphrase, the control credentials are gone 
 Virtual machines are asked to shut down cleanly and are never forced off. Every action and its result goes in the
 activity log. The controller has no buttons for its own container, as long as that is called `den-controller`, because
 nothing could start it again from here.
+
+## DNS servers
+
+With controls on, the page of a Technitium DNS or AdGuard Home server can pause blocking for up to an hour, change local
+names (A, AAAA and CNAME), block or allow domains, and clear the cache. It opens only while the vault is open.
+
+- A pause always ends by itself.
+- The controller reads the server again after every change and says so if the change doesn't show.
+- The last 10 changes to a server can be undone until the controller restarts.
+- It won't change or block the name in `DEN_URL`, so a mistake can't lock you out of the controller.
+- It never changes upstream servers, DHCP or other settings.
+
+Watching works like this:
+
+- **Technitium DNS** uses a token of a user without rights to change anything. Every 30 seconds the controller asks
+  Technitium to look up `localhost` and `example.com`. The check for a read-only token also tries to change a record that
+  doesn't exist in each zone the user can see, because Technitium doesn't list rights on single zones.
+- **AdGuard Home** has no read-only login, so the controller uses none. It asks for `use-application-dns.net`, which
+  AdGuard Home answers itself, and `example.com`. DNS has to be on port 53 at the same address as the web page.
 
 ## Settings
 

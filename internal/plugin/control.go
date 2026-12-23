@@ -17,17 +17,20 @@ const (
 // a second credential, apart from the read-only one, that is kept in the
 // vault's locked group.
 type Control struct {
+	// Does says what it is for, when that isn't to start, stop and restart.
+	Does   string   `json:"does,omitempty"`
 	Setup  []string `json:"setup"`
 	Fields []Field  `json:"fields"`
 	// Check accepts only a credential that can do little more than Act needs.
 	Check func(context.Context, *Client) error `json:"-"`
-	// Act runs an action on the guest with this ID and waits for the result.
+	// Act runs an action on the guest with this ID and waits for the result. It
+	// is nil for a system without guests.
 	Act func(ctx context.Context, c *Client, id, action string) error `json:"-"`
 }
 
 var (
-	ErrTooMuch  = errors.New("this credential can do more than start and stop things")
-	ErrReadOnly = errors.New("this credential can't start or stop anything")
+	ErrTooMuch  = errors.New("this credential can do more than the controller needs")
+	ErrReadOnly = errors.New("this credential can't change anything")
 )
 
 // self is the name the install steps give the controller's own container.
