@@ -109,6 +109,11 @@ func (s *Server) Handler() http.Handler {
 	h("PUT /api/systems/{id}", confirmed, s.saveSystem)
 	h("DELETE /api/systems/{id}", confirmed, s.removeSystem)
 
+	// Controls need the vault's passphrase, which opens it for 15 minutes.
+	h("PUT /api/systems/{id}/control", confirmed, s.setControl)
+	h("DELETE /api/systems/{id}/control", confirmed, s.dropControl)
+	h("POST /api/systems/{id}/actions", member, s.act)
+
 	h("GET /api/vault", member, func(http.ResponseWriter, *http.Request) (any, error) { return s.Vault.Status() })
 	h("POST /api/vault/passphrase", confirmed, s.vaultPassphrase)
 	h("POST /api/vault/unlock", member, s.vaultUnlock)
@@ -271,12 +276,16 @@ func reply(w http.ResponseWriter, status int, v any) {
 			e = &apiError{422, "unverified", err.Error()}
 		case errors.As(err, &in):
 			e = &apiError{422, "input", in.Error()}
+		case errors.Is(err, vault.ErrLocked):
+			e = &apiError{403, "locked", err.Error()}
+		case errors.Is(err, vault.ErrNoPassphrase):
+			e = &apiError{403, "no_passphrase", err.Error()}
 		case errors.Is(err, systems.ErrNotFound):
 			e = &apiError{404, "not_found", err.Error()}
 		case errors.Is(err, auth.ErrDenied), errors.Is(err, auth.ErrPasskey), errors.Is(err, auth.ErrSetupCode), errors.Is(err, vault.ErrPassphrase):
 			e = &apiError{403, "denied", err.Error()}
 		case errors.Is(err, auth.ErrSetupDone), errors.Is(err, auth.ErrLast), errors.Is(err, auth.ErrNoRP), errors.Is(err, auth.ErrWeak),
-			errors.Is(err, vault.ErrWeak), errors.Is(err, vault.ErrHasPassphrase), errors.Is(err, vault.ErrNoPassphrase), errors.Is(err, vault.ErrLocked):
+			errors.Is(err, vault.ErrWeak), errors.Is(err, vault.ErrHasPassphrase):
 			e = &apiError{422, "input", err.Error()}
 		default:
 			log.Printf("error: %v", err)
@@ -324,6 +333,12 @@ func (s *Server) status(_ http.ResponseWriter, r *http.Request) (any, error) {
 	out := map[string]any{"needsSetup": need, "signedIn": false, "secure": s.secure(r),
 		// Passkeys only work when the page was opened at the configured name.
 		"passkeys": s.Auth.PasskeysAvailable() && s.atOrigin(r)}
+	// The sign-in page offers a passkey only once there is one.
+	some, err := s.Auth.AnyPasskey()
+	if err != nil {
+		return nil, err
+	}
+	out["passkeyLogin"] = some && out["passkeys"] == true
 	if ses := session(r); ses != nil {
 		out["signedIn"], out["name"], out["needsFactor"], out["version"] = true, ses.User.Name, !ses.User.HasFactor(), s.Version
 		out["passkeySetup"] = s.Auth.PasskeysAvailable()
@@ -602,6 +617,56 @@ func (s *Server) removeSystem(_ http.ResponseWriter, r *http.Request) (any, erro
 	}
 	err = s.Systems.Remove(old.ID)
 	s.note(r, "", "Remove system", old.Name, err, old.Kind+" "+old.URL)
+	return nil, err
+}
+
+func (s *Server) setControl(_ http.ResponseWriter, r *http.Request) (any, error) {
+	var in struct{ Secrets map[string]string }
+	if err := read(r, &in); err != nil {
+		return nil, err
+	}
+	sys, err := s.Systems.Get(r.PathValue("id"))
+	if err != nil {
+		return nil, err
+	}
+	err = s.Systems.SetControl(r.Context(), sys.ID, in.Secrets)
+	if errors.Is(err, vault.ErrLocked) || errors.Is(err, vault.ErrNoPassphrase) {
+		return nil, err // a question for the owner, not an attempt that failed
+	}
+	s.note(r, "", "Turn on controls", sys.Name, err, "start, stop and restart")
+	return nil, err
+}
+
+func (s *Server) dropControl(_ http.ResponseWriter, r *http.Request) (any, error) {
+	sys, err := s.Systems.Get(r.PathValue("id"))
+	if err != nil {
+		return nil, err
+	}
+	err = s.Systems.DropControl(sys.ID)
+	s.note(r, "", "Turn off controls", sys.Name, err, "")
+	return nil, err
+}
+
+func (s *Server) act(_ http.ResponseWriter, r *http.Request) (any, error) {
+	var in struct{ Guest, Action string }
+	if err := read(r, &in); err != nil {
+		return nil, err
+	}
+	word := map[string]string{plugin.Start: "Start", plugin.Stop: "Stop", plugin.Restart: "Restart"}[in.Action]
+	if word == "" {
+		return nil, fail(422, "input", "choose start, stop or restart")
+	}
+	var target string
+	named := make(chan struct{})
+	sys, g, err := s.Systems.Act(r.PathValue("id"), in.Guest, in.Action, func(err error) {
+		<-named
+		s.note(r, "", word, target, err, "")
+	})
+	target = g.Name + " on " + sys.Name
+	if err != nil && g.Name != "" && !errors.Is(err, vault.ErrLocked) && !errors.Is(err, vault.ErrNoPassphrase) {
+		s.note(r, "", word, target, err, "")
+	}
+	close(named)
 	return nil, err
 }
 

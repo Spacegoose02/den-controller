@@ -6,9 +6,11 @@ export class ApiError extends Error {
 
 let onSignedOut = () => {}
 let askConfirm: () => Promise<boolean> = async () => false
+let askVault: (first: boolean) => Promise<boolean> = async () => false
 export const hooks = {
   signedOut: (f: () => void) => { onSignedOut = f },
   confirm: (f: () => Promise<boolean>) => { askConfirm = f },
+  vault: (f: (first: boolean) => Promise<boolean>) => { askVault = f },
 }
 
 async function send(method: string, path: string, body?: unknown, background = false) {
@@ -32,17 +34,22 @@ async function send(method: string, path: string, body?: unknown, background = f
   return data
 }
 
-/** Calls the API. When it wants proof that it's still you, asks and tries again. */
+/** Calls the API. When it wants proof that it's still you, or the vault's passphrase, asks and tries again. */
 export async function api<T = unknown>(method: string, path: string, body?: unknown, background = false): Promise<T> {
-  try {
-    return await send(method, path, body, background)
-  } catch (e) {
-    if (e instanceof ApiError && e.code === 'confirm' && !background) {
-      if (await askConfirm()) return send(method, path, body)
-      throw new ApiError(403, 'cancelled', 'Cancelled')
+  for (const asked = new Set<string>(); ;) {
+    try {
+      return await send(method, path, body, background)
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e
+      if (e.code === 'sign_in') onSignedOut()
+      const ask = background || asked.has(e.code) ? undefined
+        : e.code === 'confirm' ? askConfirm
+          : e.code === 'locked' || e.code === 'no_passphrase' ? () => askVault(e.code === 'no_passphrase')
+            : undefined
+      if (!ask) throw e
+      asked.add(e.code)
+      if (!await ask()) throw new ApiError(403, 'cancelled', 'Cancelled')
     }
-    if (e instanceof ApiError && e.code === 'sign_in') onSignedOut()
-    throw e
   }
 }
 
@@ -80,11 +87,12 @@ export async function usePasskey(path: '/login' | '/confirm') {
 }
 
 export type Status = {
-  needsSetup: boolean; signedIn: boolean; secure: boolean; passkeys: boolean
+  needsSetup: boolean; signedIn: boolean; secure: boolean; passkeys: boolean; passkeyLogin: boolean
   passkeySetup?: boolean; name?: string; needsFactor?: boolean; version?: string
 }
 export type Node = { name: string; online: boolean; cpu: number; memory: number; uptime: number; note?: string }
-export type Guest = { name: string; kind: string; node?: string; state: string; detail?: string; update?: boolean }
+export type Action = 'start' | 'stop' | 'restart'
+export type Guest = { id: string; actions?: Action[]; name: string; kind: string; node?: string; state: string; detail?: string; update?: boolean }
 export type Store = { name: string; kind: string; node?: string; used: number; total: number; temp: number; state: string; detail?: string }
 export type Snapshot = {
   version: string; summary: string
@@ -93,11 +101,13 @@ export type Snapshot = {
 export type State = 'checking' | 'ok' | 'warn' | 'bad' | 'down' | 'auth' | 'cert'
 export type System = {
   id: string; kind: string; kindName: string; name: string; url: string; pinned: boolean; verified: boolean
+  control: boolean; jobs?: { guest: string; action: Action; error?: string }[]
   status: { state: State; message?: string; checkedAt?: number; goodAt?: number; data?: Snapshot }
 }
+export type CredentialField = { name: string; label: string; help: string; secret: boolean }
 export type Kind = {
   id: string; name: string; example: string; setup: string[]
-  fields: { name: string; label: string; help: string; secret: boolean }[]
+  fields: CredentialField[]; control: { setup: string[]; fields: CredentialField[] } | null
 }
 export type Cert = { fingerprint: string; subject: string; expires: number; trusted: boolean }
 export type Account = {

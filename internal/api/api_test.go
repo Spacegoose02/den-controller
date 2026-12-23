@@ -190,7 +190,8 @@ func TestEveryRouteNeedsSignIn(t *testing.T) {
 	r.ready()
 	r.fresh()
 	for _, x := range []string{"GET /api/systems", "GET /api/systems/x", "GET /api/kinds", "POST /api/systems/x/refresh", "POST /api/probe",
-		"POST /api/systems", "PUT /api/systems/x", "DELETE /api/systems/x", "GET /api/vault", "POST /api/vault/passphrase", "POST /api/vault/unlock",
+		"POST /api/systems", "PUT /api/systems/x", "DELETE /api/systems/x", "PUT /api/systems/x/control",
+		"DELETE /api/systems/x/control", "POST /api/systems/x/actions", "GET /api/vault", "POST /api/vault/passphrase", "POST /api/vault/unlock",
 		"POST /api/vault/lock", "GET /api/audit", "GET /api/audit/verify", "GET /api/account", "POST /api/account/totp/begin", "POST /api/account/totp",
 		"POST /api/account/passkeys/begin", "POST /api/account/passkeys/finish", "DELETE /api/account/totp", "DELETE /api/account/passkeys/1",
 		"POST /api/account/recovery", "POST /api/account/password", "DELETE /api/account/sessions/1", "POST /api/logout", "POST /api/confirm",

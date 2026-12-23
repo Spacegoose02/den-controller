@@ -150,6 +150,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Actions still running at shutdown record their result before the database closes.
+	defer func() { stop(); sys.Wait() }()
 	app := &api.Server{Auth: a, Vault: v, Audit: al, Systems: sys, Web: web.Files(), Version: version, Origin: origin, Proxies: proxies}
 	srv := &http.Server{Addr: listen, Handler: app.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
 		WriteTimeout: 90 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}

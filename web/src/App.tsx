@@ -3,6 +3,7 @@ import { api, hooks, usePasskey, type Status } from './api'
 import { AddFactor, Login, RecoveryCodes, Setup } from './Entry'
 import { Systems } from './Systems'
 import { Activity, Settings, Themes } from './Settings'
+import { PassphraseForm } from './Vault'
 import { Button, Dialog, Field, Icon, Note, useAction, type IconName } from './ui'
 
 const pages: [string, string, IconName][] = [
@@ -20,6 +21,7 @@ export function App() {
   const [route, setRoute] = useState(here)
   const [ask, setAsk] = useState(false)
   const answer = useRef<((ok: boolean) => void) | undefined>(undefined)
+  const [vault, setVault] = useState<{ first: boolean; done: (ok: boolean) => void }>()
   const { error, run } = useAction()
 
   const load = useCallback(() => run(async () => setSt(await api<Status>('GET', '/status'))), []) // eslint-disable-line
@@ -27,6 +29,7 @@ export function App() {
     void load()
     hooks.signedOut(() => setSt(s => (s?.signedIn ? { ...s, signedIn: false } : s)))
     hooks.confirm(() => new Promise(ok => { answer.current?.(false); answer.current = ok; setAsk(true) }))
+    hooks.vault(first => new Promise(ok => setVault({ first, done: x => { setVault(undefined); ok(x) } })))
     const f = () => { setRoute(here()); scrollTo(0, 0) }
     addEventListener('hashchange', f)
     return () => removeEventListener('hashchange', f)
@@ -63,8 +66,20 @@ export function App() {
         {page === 'themes' && <Themes />}
         {page === 'settings' && <Settings st={st} showCodes={setCodes} />}
       </main>
-      {ask && <Confirm passkeys={st.passkeys} done={settle} />}
+      {vault && <VaultDialog {...vault} />}
+      {ask && <Confirm passkeys={st.passkeyLogin} done={settle} />}
     </>
+  )
+}
+
+function VaultDialog({ first, done }: { first: boolean; done: (ok: boolean) => void }) {
+  return (
+    <Dialog title={first ? 'Protect your controls' : 'Unlock your controls'} onClose={() => done(false)}>
+      <p>{first
+        ? "Everything that can change a system is locked with a passphrase that only you know. Choose it now, and keep it in your password manager."
+        : 'Enter your vault passphrase. Controls then stay open for 15 minutes.'}</p>
+      <PassphraseForm first={first} done={() => done(true)} cancel={() => done(false)} />
+    </Dialog>
   )
 }
 

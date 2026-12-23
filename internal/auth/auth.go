@@ -117,6 +117,13 @@ func New(db *sql.DB, v *vault.Vault, rpID, origin string) (*Auth, error) {
 
 func (a *Auth) PasskeysAvailable() bool { return a.wa != nil }
 
+// AnyPasskey reports whether a passkey has been added.
+func (a *Auth) AnyPasskey() (bool, error) {
+	var ok bool
+	err := a.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM passkeys)`).Scan(&ok)
+	return ok, err
+}
+
 // SetupCode is the one-time code printed to the log, or "" once set up.
 func (a *Auth) SetupCode() string {
 	a.mu.Lock()

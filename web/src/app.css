@@ -127,11 +127,17 @@ section > h2.onbg { margin: 8px 0; }
 .swatch i { flex: 1; height: 12px; border-radius: 2px; }
 .c1 { background: var(--accent); } .c2 { background: var(--accent-2); } .c3 { background: var(--surface); border: 1px solid var(--border); } .c4 { background: var(--ok); }
 
+.acts { display: flex; gap: 8px; justify-content: flex-end; }
+.acts dialog { text-align: left; }
+.acts .btn { padding: 6px 12px; min-height: 36px; }
+
 @media (max-width: 760px) {
   #top { position: static; }
   #top nav { order: 3; flex: 1 0 100%; }
   #top .quiet { margin-left: auto; }
   nav a { flex: 1; flex-direction: column; justify-content: center; gap: 2px; min-height: 52px; padding: 4px; font-size: .85em; }
   .hide { display: none; }
-  th, td { padding: 8px 12px; }
+  .acts { gap: 6px; } td b ~ .st { white-space: normal; }
+  .acts .btn { width: 44px; min-height: 44px; padding: 0; justify-content: center; } .acts .btn span { display: none; }
+  th, td { padding: 8px; } :is(th, td):first-child { padding-left: 12px; } :is(th, td):last-child { padding-right: 12px; }
 }

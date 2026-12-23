@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, type Account, type AuditEntry, type Status } from './api'
+import { Vault } from './Vault'
 import { AddPasskey, AddTotp, passkeyHelp } from './Entry'
 import { chooseEffects, chooseTheme, currentTheme, effectsOn, themes } from './theme'
 import { ago, Button, Card, Field, Note, Tag, useAction, when } from './ui'
@@ -58,39 +59,6 @@ export function Settings({ st, showCodes }: { st: Status; showCodes: (c: string[
         <p className="m">Devices are signed out after 30 minutes without use, and after 12 hours in any case.</p>
       </Card>
     </>
-  )
-}
-
-function Vault() {
-  const [v, setV] = useState<{ hasPassphrase: boolean; unlocked: boolean; until?: number }>()
-  const [pass, setPass] = useState('')
-  const [again, setAgain] = useState('')
-  const { busy, error, run, form } = useAction()
-  const load = async () => setV(await api('GET', '/vault'))
-  useEffect(() => { void run(load) }, []) // eslint-disable-line
-  const send = (path: string, body?: unknown) => async () => { await api('POST', '/vault/' + path, body); setPass(''); setAgain(''); await load() }
-  if (!v) return <Card title="Credential vault">{error ? <Note tone="bad">{error}</Note> : 'Loading…'}</Card>
-  return (
-    <Card title="Credential vault" side={v.hasPassphrase ? <Tag tone={v.unlocked ? 'warn' : 'ok'}>{v.unlocked ? 'Unlocked' : 'Locked'}</Tag> : 'Not set up'}>
-      <p>Read-only credentials are always available, so monitoring works while you're away. Anything that can change a system will need this passphrase.</p>
-      {!v.hasPassphrase && (
-        <form onSubmit={form(async () => { if (pass !== again) throw new Error("The two passphrases don't match."); await send('passphrase', { old: '', new: pass })() })}>
-          <p className="m">You don't need it yet: nothing in this version can change a system.</p>
-          <Field label="Vault passphrase" help="At least 12 characters, and different from your password. It can't be recovered if you lose it." type="password" autoComplete="new-password" minLength={12} value={pass} onChange={e => setPass(e.target.value)} required />
-          <Field label="Passphrase again" type="password" autoComplete="new-password" value={again} onChange={e => setAgain(e.target.value)} required />
-          {error && <Note tone="bad">{error}</Note>}
-          <Button type="submit" disabled={busy}>Set passphrase</Button>
-        </form>
-      )}
-      {v.hasPassphrase && !v.unlocked && (
-        <form onSubmit={form(send('unlock', { passphrase: pass }))}>
-          <Field label="Vault passphrase" type="password" autoComplete="off" value={pass} onChange={e => setPass(e.target.value)} required />
-          {error && <Note tone="bad">{error}</Note>}
-          <Button type="submit" disabled={busy}>Unlock for 15 minutes</Button>
-        </form>
-      )}
-      {v.unlocked && <><p>Locks again at {new Date(v.until! * 1000).toLocaleTimeString([], { timeStyle: 'short' })}.</p>{error && <Note tone="bad">{error}</Note>}<Button disabled={busy} onClick={() => run(send('lock'))}>Lock now</Button></>}
-    </Card>
   )
 }
 

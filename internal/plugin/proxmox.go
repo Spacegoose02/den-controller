@@ -3,11 +3,14 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
+	"time"
 )
 
 var Proxmox = Kind{
@@ -21,6 +24,19 @@ var Proxmox = Kind{
 		{Name: "tokenId", Label: "Token ID", Help: "Looks like den@pve!controller"},
 		{Name: "token", Label: "Token secret", Secret: true},
 	},
+	Control: &Control{
+		Setup: []string{
+			"In Proxmox, open Datacenter → Permissions → Roles and create a role such as DenPower with only VM.PowerMgmt and VM.Audit.",
+			"Under API Tokens, add a second token for the user you already made, such as den@pve!power. Leave Privilege Separation on, and copy the secret.",
+			"Under Permissions, add the DenPower role on path /vms twice: once for the user and once for the new token.",
+		},
+		Fields: []Field{
+			{Name: "tokenId", Label: "Token ID", Help: "Looks like den@pve!power"},
+			{Name: "token", Label: "Token secret", Secret: true},
+		},
+		Check: proxmoxCheck,
+		Act:   proxmoxAct,
+	},
 	ReadOnly: proxmoxReadOnly,
 	Fetch:    proxmoxFetch,
 }
@@ -28,6 +44,10 @@ var Proxmox = Kind{
 var proxmoxID = regexp.MustCompile(`^[^\s!=@]+@[^\s!=@]+![A-Za-z0-9._-]+$`)
 
 func pveGet(ctx context.Context, c *Client, path string, out any) error {
+	return pve(ctx, c, "GET", path, out)
+}
+
+func pve(ctx context.Context, c *Client, method, path string, out any) error {
 	id, err := c.Secret("tokenId")
 	if err != nil {
 		return err
@@ -39,7 +59,7 @@ func pveGet(ctx context.Context, c *Client, path string, out any) error {
 	if !proxmoxID.MatchString(id) {
 		return fmt.Errorf("the token ID should look like den@pve!controller")
 	}
-	b, err := c.Do(ctx, "GET", "/api2/json"+path, http.Header{"Authorization": {"PVEAPIToken=" + id + "=" + tok}}, nil)
+	b, err := c.Do(ctx, method, "/api2/json"+path, http.Header{"Authorization": {"PVEAPIToken=" + id + "=" + tok}}, nil)
 	if err != nil {
 		return err
 	}
@@ -50,34 +70,97 @@ func pveGet(ctx context.Context, c *Client, path string, out any) error {
 	return nil
 }
 
-func proxmoxReadOnly(ctx context.Context, c *Client) error {
+// pvePrivs reports whether the token can look and which privileges it has
+// beyond that. Every PVEAuditor privilege ends in Audit. Anything else changes
+// something or opens a console.
+func pvePrivs(ctx context.Context, c *Client) (audit bool, extra []string, err error) {
 	var perms map[string]map[string]any
 	if err := pveGet(ctx, c, "/access/permissions", &perms); err != nil {
-		return err
+		return false, nil, err
 	}
-	extra := map[string]bool{}
-	audit := false
 	for _, privs := range perms {
 		for p := range privs {
-			// Every PVEAuditor privilege ends in Audit. Anything else changes something
-			// or opens a console.
 			if strings.HasSuffix(p, ".Audit") {
 				audit = true
-			} else {
-				extra[p] = true
+			} else if !slices.Contains(extra, p) {
+				extra = append(extra, p)
 			}
 		}
 	}
+	slices.Sort(extra)
+	return audit, extra, nil
+}
+
+func few(names []string) string {
+	if len(names) > 4 {
+		names = append(slices.Clone(names[:4]), fmt.Sprintf("%d more", len(names)-4))
+	}
+	return strings.Join(names, ", ")
+}
+
+const powerPriv = "VM.PowerMgmt"
+
+func proxmoxCheck(ctx context.Context, c *Client) error {
+	_, extra, err := pvePrivs(ctx, c)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(extra, powerPriv) {
+		return fmt.Errorf("%w: it needs %s on path /vms, for both the user and the token", ErrReadOnly, powerPriv)
+	}
+	if extra = slices.DeleteFunc(extra, func(p string) bool { return p == powerPriv }); len(extra) > 0 {
+		return fmt.Errorf("%w: it also has %s. Give the token only %s and VM.Audit", ErrTooMuch, few(extra), powerPriv)
+	}
+	return nil
+}
+
+var (
+	pveGuest = regexp.MustCompile(`^([A-Za-z0-9-]+)/(qemu|lxc)/([0-9]+)$`)
+	pveTask  = regexp.MustCompile(`^UPID:[A-Za-z0-9:@!._-]+$`)
+)
+
+// pveWait is the time between looks at a running task.
+var pveWait = time.Second
+
+func proxmoxAct(ctx context.Context, c *Client, id, action string) error {
+	m := pveGuest.FindStringSubmatch(id)
+	verb := map[string]string{Start: "start", Stop: "shutdown", Restart: "reboot"}[action]
+	if m == nil || verb == "" {
+		return errors.New("unknown guest or action")
+	}
+	var task string
+	if err := pve(ctx, c, "POST", "/nodes/"+m[1]+"/"+m[2]+"/"+m[3]+"/status/"+verb, &task); err != nil {
+		return err
+	}
+	if !pveTask.MatchString(task) {
+		return errors.New("Proxmox didn't say whether it worked")
+	}
+	for {
+		var st struct{ Status, ExitStatus string }
+		if err := pveGet(ctx, c, "/nodes/"+m[1]+"/tasks/"+url.PathEscape(task)+"/status", &st); err != nil {
+			return err
+		}
+		if st.Status == "stopped" {
+			if st.ExitStatus != "OK" && !strings.HasPrefix(st.ExitStatus, "WARNINGS") {
+				return fmt.Errorf("Proxmox said: %s", short(st.ExitStatus))
+			}
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return errors.New("it is still running in Proxmox: check its task log")
+		case <-time.After(pveWait):
+		}
+	}
+}
+
+func proxmoxReadOnly(ctx context.Context, c *Client) error {
+	audit, extra, err := pvePrivs(ctx, c)
+	if err != nil {
+		return err
+	}
 	if len(extra) > 0 {
-		var names []string
-		for p := range extra {
-			names = append(names, p)
-		}
-		sort.Strings(names)
-		if len(names) > 4 {
-			names = append(names[:4], fmt.Sprintf("%d more", len(names)-4))
-		}
-		return fmt.Errorf("%w: it has %s. Give the token only the PVEAuditor role", ErrTooPowerful, strings.Join(names, ", "))
+		return fmt.Errorf("%w: it has %s. Give the token only the PVEAuditor role", ErrTooPowerful, few(extra))
 	}
 	if !audit {
 		return fmt.Errorf("the token has no permissions yet: add the PVEAuditor role on path / for both the user and the token")
@@ -123,7 +206,7 @@ func proxmoxFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 			if r.Template == 1 {
 				continue
 			}
-			g := Guest{Name: r.Name, Kind: "vm", Node: r.Node, State: "stopped", Detail: fmt.Sprintf("ID %d", r.VMID)}
+			g := Guest{ID: fmt.Sprintf("%s/%s/%d", r.Node, r.Type, r.VMID), Name: r.Name, Kind: "vm", Node: r.Node, State: "stopped", Detail: fmt.Sprintf("ID %d", r.VMID)}
 			if r.Type == "lxc" {
 				g.Kind = "lxc"
 			}
@@ -132,7 +215,9 @@ func proxmoxFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 			case "running":
 				g.State = "running"
 				running++
+				g.Actions = can(r.Name, Stop, Restart)
 			case "stopped":
+				g.Actions = can(r.Name, Start)
 			case "paused", "suspended":
 				g.State = "paused"
 			default:

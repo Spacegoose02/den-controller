@@ -22,14 +22,16 @@ type Field struct {
 	Secret bool   `json:"secret"`
 }
 
-// Kind describes a type of system. Declared actions arrive with phase 3;
-// until then plugins can only read.
+// Kind describes a type of system.
 type Kind struct {
 	ID      string   `json:"id"`
 	Name    string   `json:"name"`
 	Example string   `json:"example"` // sample address
 	Setup   []string `json:"setup"`   // how to make a read-only credential
 	Fields  []Field  `json:"fields"`
+
+	// Control is nil for systems the controller can only watch.
+	Control *Control `json:"control"`
 
 	// ReadOnly checks what the credential may do. It returns ErrTooPowerful
 	// when it can change things and ErrUnverified when the system won't say.
@@ -48,12 +50,15 @@ type Node struct {
 }
 
 type Guest struct {
+	ID     string `json:"id"` // what Control.Act takes
 	Name   string `json:"name"`
 	Kind   string `json:"kind"` // container, vm, lxc or app
 	Node   string `json:"node,omitempty"`
 	State  string `json:"state"` // running, stopped, paused or problem
 	Detail string `json:"detail,omitempty"`
 	Update bool   `json:"update,omitempty"`
+	// Actions are the ones that make sense in this state.
+	Actions []string `json:"actions,omitempty"`
 }
 
 type Store struct {

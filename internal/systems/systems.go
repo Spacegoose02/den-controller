@@ -39,9 +39,12 @@ type System struct {
 	URL      string `json:"url"`
 	Pinned   bool   `json:"pinned"`
 	// Verified is false when the system wouldn't say whether the credential is read-only.
-	Verified bool   `json:"verified"`
-	Status   Status `json:"status"`
-	pin      string
+	Verified bool `json:"verified"`
+	// Control is true when a control credential is stored in the vault.
+	Control bool   `json:"control"`
+	Status  Status `json:"status"`
+	Jobs    []Job  `json:"jobs,omitempty"`
+	pin     string
 }
 
 // Status is the result of the latest check.
@@ -81,6 +84,8 @@ type Manager struct {
 	vault *vault.Vault
 	mu    sync.RWMutex
 	live  map[string]*running
+	jobs  map[string]map[string]*Job // by system, then guest
+	wait  sync.WaitGroup
 	root  context.Context
 }
 
@@ -88,10 +93,12 @@ type running struct {
 	cancel context.CancelFunc
 	poke   chan struct{}
 	status Status
+	// How many checks have begun and ended.
+	begun, ended int
 }
 
 func New(ctx context.Context, db *sql.DB, v *vault.Vault) (*Manager, error) {
-	m := &Manager{db: db, vault: v, live: map[string]*running{}, root: ctx}
+	m := &Manager{db: db, vault: v, live: map[string]*running{}, jobs: map[string]map[string]*Job{}, root: ctx}
 	list, err := m.load("")
 	if err != nil {
 		return nil, err
@@ -103,7 +110,7 @@ func New(ctx context.Context, db *sql.DB, v *vault.Vault) (*Manager, error) {
 }
 
 func (m *Manager) load(id string) ([]System, error) {
-	rows, err := m.db.Query(`SELECT id,kind,name,url,pin,verified FROM systems WHERE ?='' OR id=? ORDER BY name COLLATE NOCASE`, id, id)
+	rows, err := m.db.Query(`SELECT id,kind,name,url,pin,verified,EXISTS(SELECT 1 FROM credentials WHERE system_id=systems.id AND grp='locked') FROM systems WHERE ?='' OR id=? ORDER BY name COLLATE NOCASE`, id, id)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +118,7 @@ func (m *Manager) load(id string) ([]System, error) {
 	out := []System{}
 	for rows.Next() {
 		var s System
-		if err := rows.Scan(&s.ID, &s.Kind, &s.Name, &s.URL, &s.pin, &s.Verified); err != nil {
+		if err := rows.Scan(&s.ID, &s.Kind, &s.Name, &s.URL, &s.pin, &s.Verified, &s.Control); err != nil {
 			return nil, err
 		}
 		s.Pinned = s.pin != ""
@@ -134,6 +141,7 @@ func (m *Manager) List() ([]System, error) {
 		if r := m.live[list[i].ID]; r != nil {
 			list[i].Status = r.status
 		}
+		list[i].Jobs = m.jobsOf(list[i].ID)
 	}
 	return list, nil
 }
@@ -152,6 +160,7 @@ func (m *Manager) Get(id string) (System, error) {
 	if r := m.live[id]; r != nil {
 		s.Status = r.status
 	}
+	s.Jobs = m.jobsOf(id)
 	return s, nil
 }
 
@@ -172,6 +181,23 @@ func CleanURL(raw string) (string, error) {
 		return "", errors.New("enter only the start of the address, without a page after it")
 	}
 	return u.Scheme + "://" + strings.ToLower(u.Host), nil
+}
+
+// clean keeps only the fields that belong here and checks that each is filled in.
+func clean(fields []plugin.Field, in map[string]string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, f := range fields {
+		v := strings.TrimSpace(in[f.Name])
+		if v == "" || len(v) > 4096 || strings.ContainsAny(v, "\r\n") {
+			return nil, InputError{fmt.Errorf("fill in: %s", strings.ToLower(f.Label))}
+		}
+		out[f.Name] = v
+	}
+	return out, nil
+}
+
+func client(url, pin string, secrets map[string]string) *plugin.Client {
+	return &plugin.Client{Base: url, HTTP: plugin.NewHTTP(pin), Secret: func(n string) (string, error) { return secrets[n], nil }}
 }
 
 // check validates in and proves that it connects with a read-only credential.
@@ -198,13 +224,10 @@ func (m *Manager) check(ctx context.Context, in *Input) (k plugin.Kind, verified
 			return k, false, InputError{errors.New("the certificate fingerprint is damaged")}
 		}
 	}
-	for _, f := range k.Fields {
-		in.Secrets[f.Name] = strings.TrimSpace(in.Secrets[f.Name])
-		if v := in.Secrets[f.Name]; v == "" || len(v) > 4096 || strings.ContainsAny(v, "\r\n") {
-			return k, false, InputError{fmt.Errorf("fill in: %s", strings.ToLower(f.Label))}
-		}
+	if in.Secrets, err = clean(k.Fields, in.Secrets); err != nil {
+		return k, false, err
 	}
-	c := &plugin.Client{Base: in.URL, HTTP: plugin.NewHTTP(in.Pin), Secret: func(n string) (string, error) { return in.Secrets[n], nil }}
+	c := client(in.URL, in.Pin, in.Secrets)
 	defer c.HTTP.CloseIdleConnections()
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
@@ -227,6 +250,7 @@ func (m *Manager) Save(ctx context.Context, id string, in Input) (System, error)
 	if in.Secrets == nil {
 		in.Secrets = map[string]string{}
 	}
+	moved := false
 	if id != "" {
 		old, err := m.Get(id)
 		if err != nil {
@@ -234,16 +258,17 @@ func (m *Manager) Save(ctx context.Context, id string, in Input) (System, error)
 		}
 		in.Kind = old.Kind
 		k, _ := kind(old.Kind)
-		clean, err := CleanURL(in.URL)
+		address, err := CleanURL(in.URL)
 		if err != nil {
 			return System{}, InputError{err}
 		}
+		moved = address != old.URL
 		for _, f := range k.Fields {
 			if strings.TrimSpace(in.Secrets[f.Name]) != "" {
 				continue
 			}
 			// A stored secret only ever goes to the address it was entered for.
-			if clean != old.URL {
+			if moved {
 				return System{}, InputError{errors.New("the address changed, so enter the credential again")}
 			}
 			if in.Secrets[f.Name], err = m.vault.Get(id, vault.Always, f.Name); err != nil {
@@ -268,6 +293,9 @@ func (m *Manager) Save(ctx context.Context, id string, in Input) (System, error)
 			id, k.ID, in.Name, in.URL, in.Pin, verified, time.Now().Unix())
 	} else {
 		_, err = tx.Exec(`UPDATE systems SET name=?,url=?,pin=?,verified=? WHERE id=?`, in.Name, in.URL, in.Pin, verified, id)
+		if err == nil && moved {
+			_, err = tx.Exec(`DELETE FROM credentials WHERE system_id=? AND grp='locked'`, id)
+		}
 	}
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
@@ -305,6 +333,7 @@ func (m *Manager) Remove(id string) error {
 		r.cancel()
 		delete(m.live, id)
 	}
+	delete(m.jobs, id)
 	return nil
 }
 
@@ -346,6 +375,9 @@ func (m *Manager) poll(ctx context.Context, s System, r *running) {
 	defer t.Stop()
 	fails := 0
 	for {
+		m.mu.Lock()
+		r.begun++
+		m.mu.Unlock()
 		tctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 		data, err := k.Fetch(tctx, c)
 		cancel()
@@ -359,6 +391,7 @@ func (m *Manager) poll(ctx context.Context, s System, r *running) {
 		}
 		m.mu.Lock()
 		r.status = next(r.status, data, err, fails, time.Now().Unix())
+		r.ended = r.begun
 		m.mu.Unlock()
 		select {
 		case <-ctx.Done():

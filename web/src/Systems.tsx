@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { api, ApiError, type Cert, type Guest, type Kind, type Store, type System } from './api'
+import { Controls, CredentialFields, GuestActions, JobError, JobTag } from './Controls'
 import { ago, Button, bytes, Card, Dialog, Field, Meter, Note, StateTag, Tag, uptime, useAction, when } from './ui'
 
 export function Systems({ path }: { path: string[] }) {
@@ -21,8 +22,8 @@ export function Systems({ path }: { path: string[] }) {
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', f) }
   }, [])
 
-  // A system that was just added answers within seconds, so don't wait for the next round.
-  const checking = !!list?.some(s => s.status.state === 'checking')
+  // A new system or an action has news within seconds, so don't wait for the next round.
+  const checking = !!list?.some(s => s.status.state === 'checking' || s.jobs?.some(j => !j.error))
   useEffect(() => {
     if (!checking) return
     const t = setInterval(() => { if (!document.hidden) void load() }, 1000)
@@ -50,7 +51,7 @@ export function Systems({ path }: { path: string[] }) {
       {problem}
       {list.length === 0 && (
         <Card title="Connect your first system">
-          <p>Add an Unraid, Proxmox or Procyon server with a read-only credential. The controller can look, but it can't change anything yet.</p>
+          <p>Add an Unraid, Proxmox or Procyon server with a read-only credential. The controller can only look, until you turn on controls for that system.</p>
           <a className="btn main" href="#//add">Add a system</a>
         </Card>
       )}
@@ -138,17 +139,22 @@ function Detail({ s, reload }: { s: System; reload: () => Promise<void> }) {
           return g.length > 0 && (
             <Card key={k} title={title} side={count(g)} className="flush">
               <table>
-                <thead><tr><th>Name</th>{many && <th>Node</th>}<th>State</th><th className="hide">Details</th></tr></thead>
+                <thead><tr><th>Name</th>{many && <th>Node</th>}<th>State</th><th className="hide">Details</th>{s.control && <th className="r">Actions</th>}</tr></thead>
                 <tbody>{g.map(x => (
-                  <tr key={(x.node ?? '') + x.name + x.detail}>
-                    <td><b>{x.name}</b>{x.update && <> <Tag tone="info">Update available</Tag></>}</td>
-                    {many && <td>{x.node}</td>}<td>{guestTag(x)}</td><td className="hide m">{x.detail}</td>
-                  </tr>
+                  <Fragment key={x.id}>
+                    <tr>
+                      <td><b>{x.name}</b>{x.update && <> <Tag tone="info">Update available</Tag></>}</td>
+                      {many && <td>{x.node}</td>}<td><JobTag s={s} g={x}>{guestTag(x)}</JobTag></td><td className="hide m">{x.detail}</td>
+                      {s.control && <td className="r"><GuestActions s={s} g={x} reload={reload} /></td>}
+                    </tr>
+                    <JobError s={s} g={x} />
+                  </Fragment>
                 ))}</tbody>
               </table>
             </Card>
           )
         })}
+        {!!d.guests?.length && <Controls s={s} reload={reload} />}
         {!!d.stores?.length && (
           <Card title="Storage" className="flush">
             <table>
@@ -168,7 +174,7 @@ function Detail({ s, reload }: { s: System; reload: () => Promise<void> }) {
       </>}
       {gone && (
         <Dialog title={`Remove ${s.name}?`} onClose={() => setGone(false)}>
-          <p>The controller forgets this system and deletes its stored credential. Nothing on the system itself changes. Delete the token there too if you no longer need it.</p>
+          <p>The controller forgets this system and deletes its stored credentials. Nothing on the system itself changes. Delete the tokens there too if you no longer need them.</p>
           {error && <Note tone="bad">{error}</Note>}
           <div className="row">
             <Button look="danger" disabled={busy} onClick={async () => { if (await run(() => api('DELETE', '/systems/' + s.id))) { location.hash = '#/'; await reload() } }}>Remove</Button>
@@ -231,10 +237,8 @@ function SystemForm({ old, done }: { old?: System; done: () => Promise<void> }) 
             )}
             <Field label="Name" value={name} onChange={e => setName(e.target.value)} placeholder="Tower" maxLength={64} required />
             <Field label="Address" value={url} onChange={e => { setUrl(e.target.value); setAgreed({ allowHttp: false, acceptUnverified: false }) }} placeholder={k.example} autoCapitalize="none" spellCheck={false} required />
-            {k.fields.map(f => (
-              <Field key={kind + f.name} label={f.label} help={old ? 'Leave empty to keep the stored one' : f.help} type={f.secret ? 'password' : 'text'} autoComplete="off" data-1p-ignore spellCheck={false} autoCapitalize="none"
-                value={secrets[f.name] ?? ''} onChange={e => setSecrets({ ...secrets, [f.name]: e.target.value })} required={!old} />
-            ))}
+            {old?.control && url !== old.url && <Note>A new address turns off controls until you enter that credential again.</Note>}
+            <CredentialFields key={kind} fields={k.fields} values={secrets} change={setSecrets} keep={!!old} />
             {error && <Note tone="bad">{error}</Note>}
             <div className="row"><Button type="submit" look="main" disabled={busy}>{busy ? 'Connecting…' : old ? 'Save' : 'Connect'}</Button><a className="btn" href={old ? '#//system/' + old.id : '#/'}>Cancel</a></div>
           </form>

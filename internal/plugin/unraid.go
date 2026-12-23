@@ -19,7 +19,17 @@ var Unraid = Kind{
 		"In Unraid, open Settings → Management Access → API Keys and create a key.",
 		"Give it the Viewer role and no other permissions, then copy the key.",
 	},
-	Fields:   []Field{{Name: "key", Label: "API key", Secret: true}},
+	Fields: []Field{{Name: "key", Label: "API key", Secret: true}},
+	Control: &Control{
+		Setup: []string{
+			"In Unraid, open Settings → Management Access → API Keys and create a second key.",
+			"Give it the Viewer role. Under permissions, add only Update for Docker and for VMs.",
+			"Unraid can't limit a key further, so this one could also pause or update containers. The controller never does.",
+		},
+		Fields: []Field{{Name: "key", Label: "API key", Secret: true}},
+		Check:  unraidCheck,
+		Act:    unraidAct,
+	},
 	ReadOnly: unraidReadOnly,
 	Fetch:    unraidFetch,
 }
@@ -38,11 +48,15 @@ func (n *num) UnmarshalJSON(b []byte) error {
 }
 
 func unraidQuery(ctx context.Context, c *Client, q string, out any) error {
+	return unraidCall(ctx, c, q, nil, out)
+}
+
+func unraidCall(ctx context.Context, c *Client, q string, vars map[string]any, out any) error {
 	key, err := c.Secret("key")
 	if err != nil {
 		return err
 	}
-	body, _ := json.Marshal(map[string]string{"query": q})
+	body, _ := json.Marshal(map[string]any{"query": q, "variables": vars})
 	b, err := c.Do(ctx, "POST", "/graphql", http.Header{"X-Api-Key": {key}, "Content-Type": {"application/json"}}, bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -70,17 +84,87 @@ func unraidQuery(ctx context.Context, c *Client, q string, out any) error {
 	return json.Unmarshal(r.Data, out)
 }
 
-func unraidReadOnly(ctx context.Context, c *Client) error {
-	var r struct {
-		Me struct {
-			Roles       []string
-			Permissions []struct {
-				Resource string
-				Actions  []string
+type unraidRights struct {
+	Me struct {
+		Roles       []string
+		Permissions []struct {
+			Resource string
+			Actions  []string
+		}
+	}
+}
+
+const unraidMe = `{me{roles permissions{resource actions}}}`
+
+func unraidCheck(ctx context.Context, c *Client) error {
+	var r unraidRights
+	if err := unraidQuery(ctx, c, unraidMe, &r); err != nil {
+		return err
+	}
+	for _, x := range r.Me.Roles {
+		if x != "VIEWER" && x != "GUEST" {
+			return fmt.Errorf("%w: it has the %s role. Use only the Viewer role, with Update for Docker and VMs", ErrTooMuch, strings.ToLower(x))
+		}
+	}
+	able := false
+	for _, p := range r.Me.Permissions {
+		for _, a := range p.Actions {
+			a = strings.ToUpper(a)
+			switch {
+			case strings.HasPrefix(a, "READ"):
+			case strings.HasPrefix(a, "UPDATE") && (p.Resource == "DOCKER" || p.Resource == "VMS"):
+				able = true
+			default:
+				return fmt.Errorf("%w: it may also %s %s. Allow only Update for Docker and VMs", ErrTooMuch,
+					strings.ToLower(strings.ReplaceAll(a, "_", " ")), strings.ToLower(p.Resource))
 			}
 		}
 	}
-	if err := unraidQuery(ctx, c, `{me{roles permissions{resource actions}}}`, &r); err != nil {
+	if !able {
+		return fmt.Errorf("%w: allow Update for Docker and VMs", ErrReadOnly)
+	}
+	return nil
+}
+
+func unraidAct(ctx context.Context, c *Client, id, action string) error {
+	kind, id, _ := strings.Cut(id, "/")
+	if id == "" || action != Start && action != Stop && action != Restart {
+		return errors.New("unknown guest or action")
+	}
+	run := func(q string) error {
+		var r struct{ VM map[string]bool }
+		if err := unraidCall(ctx, c, "mutation($id:PrefixedID!){"+q+"}", map[string]any{"id": id}, &r); err != nil {
+			return err
+		}
+		for _, ok := range r.VM {
+			if !ok {
+				return errors.New("Unraid said it didn't work")
+			}
+		}
+		return nil
+	}
+	switch kind {
+	case "vm":
+		if action == Restart {
+			action = "reboot"
+		}
+		return run("vm{" + action + "(id:$id)}")
+	case "container":
+		err := run("docker{" + action + "(id:$id){id}}")
+		// Older versions can't restart a container in one step.
+		if action == Restart && err != nil && strings.Contains(err.Error(), "Cannot query field") {
+			if err = run("docker{stop(id:$id){id}}"); err == nil {
+				err = run("docker{start(id:$id){id}}")
+			}
+		}
+		return err
+	}
+	return errors.New("unknown guest")
+}
+
+func unraidReadOnly(ctx context.Context, c *Client) error {
+	var r unraidRights
+	if err := unraidQuery(ctx, c, unraidMe, &r); err != nil {
 		if errors.Is(err, ErrAuth) {
 			return err
 		}
@@ -227,15 +311,16 @@ func unraidFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 	var dk struct {
 		Docker struct {
 			Containers []struct {
+				ID                string
 				Names             []string
 				State, Status     string
 				IsUpdateAvailable *bool
 			}
 		}
 	}
-	err := unraidQuery(ctx, c, `{docker{containers{names state status isUpdateAvailable}}}`, &dk)
+	err := unraidQuery(ctx, c, `{docker{containers{id names state status isUpdateAvailable}}}`, &dk)
 	if err != nil {
-		err = unraidQuery(ctx, c, `{docker{containers{names state status}}}`, &dk)
+		err = unraidQuery(ctx, c, `{docker{containers{id names state status}}}`, &dk)
 	}
 	if err != nil {
 		missing = append(missing, "containers")
@@ -245,33 +330,34 @@ func unraidFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 		if len(x.Names) > 0 {
 			g.Name = strings.TrimPrefix(x.Names[0], "/")
 		}
+		g.ID, g.Actions = "container/"+x.ID, can(g.Name, Start)
 		switch x.State {
 		case "RUNNING":
-			g.State = "running"
+			g.State, g.Actions = "running", can(g.Name, Stop, Restart)
 			if strings.Contains(x.Status, "(unhealthy)") {
 				g.State = "problem"
 				s.Warn("Container %s is unhealthy", g.Name)
 			}
 		case "PAUSED":
-			g.State = "paused"
+			g.State, g.Actions = "paused", nil
 		}
 		s.Guests = append(s.Guests, g)
 	}
 
 	var vms struct {
 		VMs struct {
-			Domain []struct{ Name, State string }
+			Domain []struct{ ID, Name, State string }
 		}
 	}
 	// VMs are often turned off in Unraid, so no answer here isn't a problem.
-	if unraidQuery(ctx, c, `{vms{domain{name state}}}`, &vms) == nil {
+	if unraidQuery(ctx, c, `{vms{domain{id name state}}}`, &vms) == nil {
 		for _, v := range vms.VMs.Domain {
-			g := Guest{Name: v.Name, Kind: "vm", State: "stopped"}
+			g := Guest{ID: "vm/" + v.ID, Name: v.Name, Kind: "vm", State: "stopped", Actions: can(v.Name, Start)}
 			switch v.State {
 			case "RUNNING", "IDLE":
-				g.State = "running"
+				g.State, g.Actions = "running", can(v.Name, Stop, Restart)
 			case "PAUSED", "PMSUSPENDED":
-				g.State = "paused"
+				g.State, g.Actions = "paused", nil
 			case "CRASHED":
 				g.State = "problem"
 				s.Bad("VM %s crashed", v.Name)

@@ -2,10 +2,11 @@
 
 One control panel for a home lab: servers, containers, virtual machines and storage, on a desktop or a phone.
 
-This is phase 1, the foundation. It **watches** Unraid, Proxmox VE and Procyon servers. It can't change anything on
-them yet, and it refuses credentials that could.
+It watches Unraid, Proxmox VE and Procyon servers with read-only credentials. If you turn on controls for a server, it
+can also start, stop and restart what runs there.
 
 - Status, load, containers, virtual machines, disks and problems for every server on one page
+- Start, stop and restart containers, apps and virtual machines, with a question before anything goes down
 - Sign-in with a passkey, or with a password plus an authenticator app
 - Credentials stored encrypted, and an activity log that shows tampering
 - 58 themes: nuclear, retro, cyberpunk, modern and more
@@ -13,8 +14,9 @@ them yet, and it refuses credentials that could.
 
 ## Install
 
-The controller is one container. It is published on port 8430, because Ringtail uses 8420, and serves https with its own certificate until you give it a
-better one. At first start its log shows a **setup code**, which the setup page asks for.
+The controller is one container. It is published on port 8430, because Ringtail uses 8420, and serves https with its own
+certificate until you give it a better one. At first start its log shows a **setup code**, which the setup page asks
+for.
 
 Don't forward its port on your router. To reach it from outside, use a VPN such as WireGuard or Tailscale.
 
@@ -40,7 +42,7 @@ With a domain you own, use a name under it and Procyon gets a Let's Encrypt cert
 `den.home.arpa`, Procyon signs the certificate itself, and each device has to trust Procyon's certificate authority once.
 
 Procyon runs as root, so whoever controls Procyon can read everything in this container, stored credentials included.
-That is true of any host. Keep the credentials you store read-only.
+That is true of any host.
 
 ### On Unraid
 
@@ -65,6 +67,24 @@ chown -R 99:100 /mnt/user/appdata/den-controller
 The container stops with an explanation if it can't write to them.
 
 A controller hosted on Unraid goes offline when the array stops, because Docker stops with it.
+
+## Controls
+
+Controls are off until you turn them on for a system, on that system's page. They use a second credential, apart from
+the read-only one, and the controller refuses one that can do much more than it needs:
+
+| System | What the control credential may do |
+|---|---|
+| Procyon | A token with the access "Start and stop" |
+| Unraid | An API key with the Viewer role, plus Update for Docker and VMs. Unraid has nothing narrower |
+| Proxmox VE | An API token with `VM.PowerMgmt` and `VM.Audit` only |
+
+These credentials are encrypted with a **vault passphrase** that isn't stored anywhere. The vault opens for 15 minutes
+when you enter it. If you lose the passphrase, the control credentials are gone and you have to make new ones.
+
+Virtual machines are asked to shut down cleanly and are never forced off. Every action and its result goes in the
+activity log. The controller has no buttons for its own container, as long as that is called `den-controller`, because
+nothing could start it again from here.
 
 ## Settings
 

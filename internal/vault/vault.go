@@ -154,6 +154,18 @@ func (v *Vault) key(g Group) ([]byte, error) {
 	return append([]byte(nil), v.locked...), nil
 }
 
+// Ready reports whether the locked group can be used now: nil, ErrLocked, or
+// ErrNoPassphrase when it was never set up.
+func (v *Vault) Ready() error {
+	_, err := v.key(Locked)
+	if err != nil {
+		if _, e := v.load(); e != nil {
+			return e
+		}
+	}
+	return err
+}
+
 func (v *Vault) forget() {
 	clear(v.locked)
 	v.locked = nil

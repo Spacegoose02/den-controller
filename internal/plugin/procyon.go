@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -21,7 +23,17 @@ var Procyon = Kind{
 		"Create a token named after this controller. Keep it read-only, and choose how long it lasts.",
 		"Copy the token: Procyon shows it once.",
 	},
-	Fields:   []Field{{Name: "token", Label: "Access token", Help: "Starts with procyon_", Secret: true}},
+	Fields: []Field{{Name: "token", Label: "Access token", Help: "Starts with procyon_", Secret: true}},
+	Control: &Control{
+		Setup: []string{
+			"In Procyon, open Settings → AI agents.",
+			"Create a second token with the access \"Start and stop\". If that choice is missing, update Procyon first.",
+			"Copy the token: Procyon shows it once.",
+		},
+		Fields: []Field{{Name: "token", Label: "Access token", Help: "Starts with procyon_", Secret: true}},
+		Check:  procyonCheck,
+		Act:    procyonAct,
+	},
 	ReadOnly: procyonReadOnly,
 	Fetch:    procyonFetch,
 }
@@ -64,30 +76,89 @@ func procyonRPC(ctx context.Context, c *Client, method string, params, out any) 
 	return json.Unmarshal(r.Result, out)
 }
 
-func procyonTool(ctx context.Context, c *Client, name string, out any) error {
+func procyonCall(ctx context.Context, c *Client, name string, args map[string]any) (string, error) {
 	var r struct {
 		Content []struct{ Text string }
 		IsError bool
 	}
-	if err := procyonRPC(ctx, c, "tools/call", map[string]any{"name": name, "arguments": map[string]any{}}, &r); err != nil {
-		return err
+	if err := procyonRPC(ctx, c, "tools/call", map[string]any{"name": name, "arguments": args}, &r); err != nil {
+		return "", err
 	}
 	if len(r.Content) == 0 {
-		return errors.New("Procyon sent an empty answer")
+		return "", errors.New("Procyon sent an empty answer")
 	}
 	if r.IsError {
-		return fmt.Errorf("Procyon said: %s", r.Content[0].Text)
+		return "", fmt.Errorf("Procyon said: %s", short(r.Content[0].Text))
 	}
-	return json.Unmarshal([]byte(r.Content[0].Text), out)
+	return r.Content[0].Text, nil
+}
+
+func procyonTool(ctx context.Context, c *Client, name string, out any) error {
+	text, err := procyonCall(ctx, c, name, map[string]any{})
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal([]byte(text), out)
+}
+
+// procyonActs maps our actions to the ones Procyon's tools take. It is also
+// the most a control token may be allowed to do.
+var procyonActs = map[string]map[string]string{
+	"app_action": {Start: "start", Stop: "stop", Restart: "restart"},
+	"vms_action": {Start: "start", Stop: "shutdown", Restart: "reboot"},
+}
+
+func procyonAct(ctx context.Context, c *Client, id, action string) error {
+	kind, name, _ := strings.Cut(id, "/")
+	tool := map[string]string{"app": "app_action", "vm": "vms_action"}[kind]
+	verb := procyonActs[tool][action]
+	if name == "" || verb == "" {
+		return errors.New("unknown guest or action")
+	}
+	_, err := procyonCall(ctx, c, tool, map[string]any{"name": name, "action": verb})
+	return err
+}
+
+type procyonTools struct {
+	Tools []struct {
+		Name        string
+		Annotations struct{ ReadOnlyHint *bool }
+		InputSchema struct {
+			Properties struct{ Action struct{ Enum []string } }
+		}
+	}
+}
+
+func procyonCheck(ctx context.Context, c *Client) error {
+	var r procyonTools
+	if err := procyonRPC(ctx, c, "tools/list", map[string]any{}, &r); err != nil {
+		return err
+	}
+	able := false
+	for _, t := range r.Tools {
+		if t.Annotations.ReadOnlyHint != nil && *t.Annotations.ReadOnlyHint {
+			continue
+		}
+		acts := t.InputSchema.Properties.Action.Enum
+		for _, a := range acts {
+			if !slices.Contains(slices.Collect(maps.Values(procyonActs[t.Name])), a) {
+				acts = nil
+				break
+			}
+		}
+		if len(acts) == 0 {
+			return fmt.Errorf("%w: it is a full-access token. Make one with the access \"Start and stop\"", ErrTooMuch)
+		}
+		able = true
+	}
+	if !able {
+		return fmt.Errorf("%w: it is a read-only token. Make one with the access \"Start and stop\"", ErrReadOnly)
+	}
+	return nil
 }
 
 func procyonReadOnly(ctx context.Context, c *Client) error {
-	var r struct {
-		Tools []struct {
-			Name        string
-			Annotations struct{ ReadOnlyHint *bool }
-		}
-	}
+	var r procyonTools
 	if err := procyonRPC(ctx, c, "tools/list", map[string]any{}, &r); err != nil {
 		return err
 	}
@@ -155,21 +226,43 @@ func procyonFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 		missing = append(missing, "apps")
 	}
 	for _, a := range apps {
-		g := Guest{Name: a.Title, Kind: "app", Detail: a.Status}
+		g := Guest{ID: "app/" + a.Name, Name: a.Title, Kind: "app", Detail: a.Status}
 		if g.Name == "" {
 			g.Name = a.Name
 		}
 		switch a.State {
 		case "running":
-			g.State = "running"
+			g.State, g.Actions = "running", can(a.Name, Stop, Restart)
 		case "paused":
 			g.State = "paused"
 		case "partial", "restarting", "dead", "unhealthy":
-			g.State = "problem"
+			g.State, g.Actions = "problem", can(a.Name, Start, Stop, Restart)
 		default:
-			g.State = "stopped"
+			g.State, g.Actions = "stopped", can(a.Name, Start)
 		}
 		s.Guests = append(s.Guests, g)
+	}
+
+	var vms struct {
+		VMs []struct{ Name, State string }
+	}
+	// Many servers have no VM support, so no answer here isn't a problem.
+	if procyonTool(ctx, c, "vms_list", &vms) == nil {
+		for _, v := range vms.VMs {
+			g := Guest{ID: "vm/" + v.Name, Name: v.Name, Kind: "vm", State: "stopped", Detail: v.State}
+			switch v.State {
+			case "running", "idle":
+				g.State, g.Actions = "running", can(v.Name, Stop, Restart)
+			case "shut off", "not defined":
+				g.Actions = can(v.Name, Start)
+			case "crashed":
+				g.State, g.Actions = "problem", can(v.Name, Start)
+				s.Bad("VM %s crashed", v.Name)
+			case "paused", "pmsuspended":
+				g.State = "paused"
+			}
+			s.Guests = append(s.Guests, g)
+		}
 	}
 
 	var pool struct {

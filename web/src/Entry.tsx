@@ -42,12 +42,12 @@ export function Login({ st, done }: { st: Status; done: () => void }) {
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
-  const [open, setOpen] = useState(!st.passkeys)
+  const [open, setOpen] = useState(!st.passkeyLogin)
   const { busy, error, run, form } = useAction()
   return (
     <Frame title="Sign in">
       <Insecure />
-      {st.passkeys && <Button look="main" icon="key" disabled={busy} onClick={() => run(async () => { await usePasskey('/login'); done() })}>Sign in with a passkey</Button>}
+      {st.passkeyLogin && <Button look="main" icon="key" disabled={busy} onClick={() => run(async () => { await usePasskey('/login'); done() })}>Sign in with a passkey</Button>}
       {!open && error && <Note tone="bad">{error}</Note>}
       {!open && <Button onClick={() => setOpen(true)}>Use your password</Button>}
       {open && (
@@ -56,7 +56,7 @@ export function Login({ st, done }: { st: Status; done: () => void }) {
           <Field label="Password" type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required />
           <Field label="Authenticator or recovery code" help="Leave this empty only if you haven't added a second step yet" value={code} onChange={e => setCode(e.target.value)} autoComplete="one-time-code" />
           {error && <Note tone="bad">{error}</Note>}
-          <Button type="submit" look={st.passkeys ? undefined : 'main'} disabled={busy}>Sign in</Button>
+          <Button type="submit" look={st.passkeyLogin ? undefined : 'main'} disabled={busy}>Sign in</Button>
         </form>
       )}
     </Frame>

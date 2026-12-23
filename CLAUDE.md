@@ -4,8 +4,11 @@
   `192.168.1.x`, `192.0.2.x` and `example.com`.
 - Go server in `cmd/` and `internal/`, React web app in `web/`, embedded from `web/dist`. Run `npm run build` in `web`
   before `go vet` or `go test`.
-- Everything is read-only until phase 3. A plugin's `ReadOnly` check must refuse a credential that can change things,
-  and return `ErrUnverified` when it can't tell.
+- Monitoring uses only read-only credentials. A plugin's `ReadOnly` check must refuse a credential that can change
+  things, and return `ErrUnverified` when it can't tell.
+- Starting and stopping uses a second credential, described by a plugin's `Control`. Its `Check` must refuse anything
+  much stronger than `Act` needs. `systems.Act` runs only an action that the latest snapshot lists for that guest.
+  Actions that take something down ask first in the web app.
 - Vault groups: "always" holds read-only credentials and opens with the key file. "locked" needs the passphrase and is
   for anything that can change a system. Never put a powerful credential in "always".
 - Every route in `internal/api` names the sign-in level it needs. Sensitive ones use `confirmed`. Record changes in the
