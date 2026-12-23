@@ -116,5 +116,59 @@ func Open(path string) (*sql.DB, error) {
 			return nil, fmt.Errorf("migration %d: %w", v+1, err)
 		}
 	}
+	for _, f := range features {
+		if err := f.migrate(d); err != nil {
+			d.Close()
+			return nil, err
+		}
+	}
 	return d, nil
+}
+
+type feature struct {
+	name  string
+	steps []string
+}
+
+var features []feature
+
+// Add gives a feature its own tables. Call it from init in the feature's
+// package. The steps run in order, once each, apart from every other
+// feature's. Never edit one that has shipped; add another.
+func Add(name string, steps ...string) {
+	for _, f := range features {
+		if f.name == name {
+			panic("db: two features are called " + name)
+		}
+	}
+	features = append(features, feature{name, steps})
+}
+
+func (f feature) migrate(d *sql.DB) error {
+	key := "schema." + f.name
+	var v int
+	if err := d.QueryRow(`SELECT COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key=?), 0)`, key).Scan(&v); err != nil {
+		return err
+	}
+	if v > len(f.steps) {
+		return fmt.Errorf("the database is from a newer version (%s schema %d, this build knows %d)", f.name, v, len(f.steps))
+	}
+	for ; v < len(f.steps); v++ {
+		tx, err := d.Begin()
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(f.steps[v])
+		if err == nil {
+			_, err = tx.Exec(`INSERT INTO settings (key, value) VALUES (?,?) ON CONFLICT DO UPDATE SET value=excluded.value`, key, fmt.Sprint(v+1))
+		}
+		if err == nil {
+			err = tx.Commit()
+		}
+		if err != nil {
+			tx.Rollback()
+			return fmt.Errorf("%s migration %d: %w", f.name, v+1, err)
+		}
+	}
+	return nil
 }

@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -41,6 +42,25 @@ type Kind struct {
 	Updates func(ctx context.Context, c *Client, now bool) (*Updates, error) `json:"-"`
 	// Fetch reads the current state.
 	Fetch func(context.Context, *Client) (*Snapshot, error) `json:"-"`
+}
+
+var kinds []Kind
+
+// Register adds a type of system. Call it from init in the file that defines it.
+func Register(k Kind) {
+	for _, old := range kinds {
+		if old.ID == k.ID {
+			panic("plugin: two kinds are called " + k.ID)
+		}
+	}
+	kinds = append(kinds, k)
+}
+
+// Kinds lists every type of system by name.
+func Kinds() []Kind {
+	out := slices.Clone(kinds)
+	slices.SortFunc(out, func(a, b Kind) int { return strings.Compare(a.Name, b.Name) })
+	return out
 }
 
 type Node struct {

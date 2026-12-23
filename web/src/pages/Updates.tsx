@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
-import { api, type SystemUpdates, type Update } from './api'
-import { ago, Button, Card, Note, Tag, useAction } from './ui'
+import { api, type SystemUpdates, type Update } from '../api'
+import type { Page } from '../extend'
+import { ago, Button, Card, Note, Tag, useAction } from '../ui'
+
+export const page: Page = { id: 'updates', name: 'Updates', icon: 'up', order: 50, Component: Updates }
 
 const words: Record<Update['kind'], string> = { os: 'System', packages: 'Packages', container: 'Container', app: 'App', plugin: 'Plugin' }
 const order = Object.keys(words)
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
-export function Updates() {
+function Updates() {
   const [list, setList] = useState<SystemUpdates[]>()
   const [problem, setProblem] = useState('')
   const { busy, error, run } = useAction()

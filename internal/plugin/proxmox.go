@@ -13,6 +13,8 @@ import (
 	"time"
 )
 
+func init() { Register(Proxmox) }
+
 var Proxmox = Kind{
 	ID: "proxmox", Name: "Proxmox VE", Example: "https://192.168.1.20:8006",
 	Setup: []string{

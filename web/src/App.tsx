@@ -1,19 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, hooks, usePasskey, type Status } from './api'
+import { pages as extra, type Page } from './extend'
 import { AddFactor, Login, RecoveryCodes, Setup } from './Entry'
 import { Systems } from './Systems'
 import { Activity, Settings, Themes } from './Settings'
-import { Updates } from './Updates'
 import { PassphraseForm } from './Vault'
-import { Button, Dialog, Field, Icon, Note, useAction, type IconName } from './ui'
+import { Button, Card, Dialog, Field, Icon, Note, useAction } from './ui'
 
-const pages: [string, string, IconName][] = [
-  ['', 'Systems', 'server'],
-  ['updates', 'Updates', 'up'],
-  ['activity', 'Activity', 'log'],
-  ['themes', 'Themes', 'brush'],
-  ['settings', 'Settings', 'gear'],
-]
+const pages = [
+  ...extra,
+  { id: '', name: 'Systems', icon: 'server', order: 0, Component: Systems },
+  { id: 'activity', name: 'Activity', icon: 'log', order: 80, Component: Activity },
+  { id: 'themes', name: 'Themes', icon: 'brush', order: 90, Component: Themes },
+  // Settings needs more than a path, so it is drawn below.
+  { id: 'settings', name: 'Settings', icon: 'gear', order: 100, Component: () => null },
+].sort((a, b) => a.order - b.order) as Page[]
+/** How many pages fit in a phone's menu, besides More. */
+const inMenu = 4
 
 const here = () => location.hash.replace(/^#\/?/, '').split('/')
 
@@ -47,27 +50,28 @@ export function App() {
   if (codes) return <RecoveryCodes codes={codes} done={() => { setCodes(null); void load() }} />
   if (st.needsFactor) return <AddFactor st={st} done={c => { if (c) setCodes(c); else void load() }} />
 
-  const page = pages.some(p => p[0] === route[0]) ? route[0] : ''
+  const more = route[0] === 'more'
+  const page = pages.find(p => p.id === route[0]) ?? pages[0]
+  const link = (p: Page, className?: string) => (
+    <a key={p.id} href={'#/' + p.id} className={className} aria-current={!more && page === p ? 'page' : undefined}><Icon name={p.icon} /><span>{p.name}</span></a>
+  )
   return (
     <>
       <div id="strip" />
       <header id="top">
         <a href="#/" className="disp brand"><img src="/icons/icon.svg" alt="" width="28" height="28" />Den Controller</a>
         <nav aria-label="Main">
-          {pages.map(([id, name, icon]) => (
-            <a key={id} href={'#/' + id} aria-current={page === id ? 'page' : undefined}><Icon name={icon} /><span>{name}</span></a>
-          ))}
+          {pages.map((p, i) => link(p, i < inMenu ? undefined : 'hide'))}
+          <a href="#/more" className="only-phone" aria-current={more || pages.indexOf(page) >= inMenu ? 'page' : undefined}><Icon name="more" /><span>More</span></a>
         </nav>
         <Button look="quiet" icon="out" onClick={() => run(async () => { await api('POST', '/logout'); await load() })}>Sign out</Button>
       </header>
       <main>
         {!isSecureContext && <Note tone="warn">This connection isn't encrypted, so others on your network could read what you type. Open the controller over https.</Note>}
         {error && <Note tone="bad">{error}</Note>}
-        {page === '' && <Systems path={route} />}
-        {page === 'updates' && <Updates />}
-        {page === 'activity' && <Activity />}
-        {page === 'themes' && <Themes />}
-        {page === 'settings' && <Settings st={st} showCodes={setCodes} />}
+        {more ? <><div className="head"><h1>More</h1></div><Card title="Pages"><nav className="list">{pages.slice(inMenu).map(p => link(p))}</nav></Card></>
+          : page.id === 'settings' ? <Settings st={st} showCodes={setCodes} />
+            : <page.Component key={page.id} path={route} />}
       </main>
       {vault && <VaultDialog {...vault} />}
       {ask && <Confirm passkeys={st.passkeyLogin} done={settle} />}

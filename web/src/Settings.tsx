@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, type Account, type AuditEntry, type Status } from './api'
+import { settings } from './extend'
 import { Vault } from './Vault'
 import { AddPasskey, AddTotp, passkeyHelp } from './Entry'
 import { chooseEffects, chooseTheme, currentTheme, effectsOn, themes } from './theme'
@@ -43,6 +44,7 @@ export function Settings({ st, showCodes }: { st: Status; showCodes: (c: string[
           <p className="m">New codes replace the old ones.</p>
         </Card>
         <Vault />
+        {settings.map((x, i) => <x.Component key={i} />)}
         <Card title="Password">
           <form onSubmit={form(async () => { setSaved(''); await api('POST', '/account/password', { password }); setPassword(''); setSaved('Password changed. Your other devices were signed out.'); await load() })}>
             <Field label="New password" help="At least 12 characters" type="password" autoComplete="new-password" minLength={12} value={password} onChange={e => setPassword(e.target.value)} required />
