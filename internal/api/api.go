@@ -659,7 +659,13 @@ func (s *Server) setControl(_ http.ResponseWriter, r *http.Request) (any, error)
 	if errors.Is(err, vault.ErrLocked) || errors.Is(err, vault.ErrNoPassphrase) {
 		return nil, err // a question for the owner, not an attempt that failed
 	}
-	s.note(r, "", "Turn on controls", sys.Name, err, "start, stop and restart")
+	does := "start, stop and restart"
+	for _, k := range plugin.Kinds() {
+		if k.ID == sys.Kind && k.Control != nil && k.Control.Does != "" {
+			does = k.Control.Does
+		}
+	}
+	s.note(r, "", "Turn on controls", sys.Name, err, does)
 	return nil, err
 }
 
@@ -678,9 +684,9 @@ func (s *Server) act(_ http.ResponseWriter, r *http.Request) (any, error) {
 	if err := read(r, &in); err != nil {
 		return nil, err
 	}
-	word := map[string]string{plugin.Start: "Start", plugin.Stop: "Stop", plugin.Restart: "Restart"}[in.Action]
+	word := map[string]string{plugin.Start: "Start", plugin.Stop: "Stop", plugin.Restart: "Restart", plugin.Install: "Update", plugin.Cancel: "Cancel", plugin.Identify: "Identify"}[in.Action]
 	if word == "" {
-		return nil, fail(422, "input", "choose start, stop or restart")
+		return nil, fail(422, "input", "unknown action")
 	}
 	var target string
 	named := make(chan struct{})

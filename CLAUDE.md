@@ -10,7 +10,12 @@
   much stronger than `Act` needs. `systems.Act` runs only an action that the latest snapshot lists for that guest.
   Actions that take something down ask first in the web app.
 - A plugin's `Updates` only looks. When a system can't tell something, add a note, so an empty list never passes for "up
-  to date". Update IDs match guest IDs, so that installing can be added as a control later.
+  to date". Update IDs match guest IDs. Installing goes through `Control.Install`, for the kinds in `Installs`. Only add
+  a kind there if the control credential is enough for it, and check that the update really happened.
+- DNS servers: a plugin adds itself to `dnsKinds`. Changes go through `DNSChange.Prepare`, which protects the
+  controller's own name, and `internal/dns`, which reads back and offers undo. Never add upstream servers or DHCP there.
+- AdGuard Home's control credential is its full login, because it has no other. The owner approved this exception for
+  AdGuard Home only.
 - Logs hold other programs' secrets. Whatever shows or passes on a log gets it from `Systems.ReadLog`, which hides them
   (`internal/plugin/redact.go`). Never use a plugin's `Logs.Read` directly. Add a test line for each new kind of secret.
 - Vault groups: "always" holds read-only credentials and opens with the key file. "locked" needs the passphrase and is

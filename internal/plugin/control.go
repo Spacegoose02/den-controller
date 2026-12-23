@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -11,23 +12,37 @@ const (
 	Start   = "start"
 	Stop    = "stop" // for a VM, a clean shutdown
 	Restart = "restart"
+	Install = "update" // move to the newest version, see Control.Install
+	// For printers. Start and Stop resume and pause one.
+	Cancel   = "cancel"   // a print job
+	Identify = "identify" // blink or beep
 )
 
 // Control describes how a kind of system starts and stops its guests. It uses
 // a second credential, apart from the read-only one, that is kept in the
 // vault's locked group.
 type Control struct {
+	// Does says what it is for, when that isn't to start, stop and restart.
+	Does   string   `json:"does,omitempty"`
 	Setup  []string `json:"setup"`
 	Fields []Field  `json:"fields"`
 	// Check accepts only a credential that can do little more than Act needs.
 	Check func(context.Context, *Client) error `json:"-"`
-	// Act runs an action on the guest with this ID and waits for the result.
+	// Act runs an action on the guest with this ID and waits for the result. It
+	// is nil for a system without guests.
 	Act func(ctx context.Context, c *Client, id, action string) error `json:"-"`
+	// Install updates the thing with this Update.ID and waits for the result.
+	// Installs lists the kinds of Update it takes. Leave out whatever the
+	// system can't undo or needs more than a control credential for.
+	Install  func(ctx context.Context, c *Client, id string) error `json:"-"`
+	Installs []string                                              `json:"-"`
+	// InstallNote says what happens when an update goes wrong.
+	InstallNote string `json:"-"`
 }
 
 var (
-	ErrTooMuch  = errors.New("this credential can do more than start and stop things")
-	ErrReadOnly = errors.New("this credential can't start or stop anything")
+	ErrTooMuch  = errors.New("this credential can do more than the controller needs")
+	ErrReadOnly = errors.New("this credential can't change anything")
 )
 
 // self is the name the install steps give the controller's own container.
@@ -40,6 +55,12 @@ func can(name string, actions ...string) []string {
 		return nil
 	}
 	return actions
+}
+
+// CanInstall reports whether an update can be installed from here. The
+// controller doesn't update itself, because it couldn't report the result.
+func (c *Control) CanInstall(u Update) bool {
+	return c != nil && c.Install != nil && slices.Contains(c.Installs, u.Kind) && !strings.EqualFold(u.Name, self)
 }
 
 // short cuts a system's own error text to something that fits on the page.
