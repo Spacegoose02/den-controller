@@ -43,7 +43,7 @@
             android:enabled="@bool/takes_notifications"
             android:exported="true"
             android:targetActivity=".MainActivity">
-            <intent-filter>
+            <intent-filter tools:ignore="AppLinkUrlError">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="https" />
