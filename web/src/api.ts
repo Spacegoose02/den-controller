@@ -91,10 +91,12 @@ export type Status = {
   passkeySetup?: boolean; name?: string; needsFactor?: boolean; version?: string
 }
 export type Node = { name: string; online: boolean; cpu: number; memory: number; uptime: number; note?: string }
-export type Action = 'start' | 'stop' | 'restart'
+export type Action = 'start' | 'stop' | 'restart' | 'cancel' | 'identify'
 export type Guest = { id: string; actions?: Action[]; name: string; kind: string; node?: string; state: string; detail?: string; update?: boolean }
 export type Store = { name: string; kind: string; node?: string; used: number; total: number; temp: number; state: string; detail?: string }
+export type Supply = { name: string; level: number; waste?: boolean; state: string; detail?: string }
 export type Snapshot = {
+  supplies?: Supply[]
   version: string; summary: string
   nodes: Node[] | null; guests: Guest[] | null; stores: Store[] | null; issues: { level: string; text: string }[] | null
 }
@@ -115,7 +117,7 @@ export type SystemUpdates = {
 export type CredentialField = { name: string; label: string; help: string; secret: boolean }
 export type Kind = {
   id: string; name: string; example: string; setup: string[]
-  fields: CredentialField[]; control: { setup: string[]; fields: CredentialField[] } | null
+  fields: CredentialField[]; control: { can?: string; setup: string[]; fields: CredentialField[] } | null
 }
 export type Cert = { fingerprint: string; subject: string; expires: number; trusted: boolean }
 export type Account = {

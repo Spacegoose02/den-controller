@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react'
-import { api, ApiError, type Cert, type Guest, type Kind, type Store, type System } from './api'
+import { api, ApiError, type Cert, type Guest, type Kind, type Node, type Store, type Supply, type System } from './api'
 import { Controls, CredentialFields, GuestActions, JobError, JobTag } from './Controls'
 import { ago, Button, bytes, Card, Dialog, Field, Meter, Note, StateTag, Tag, uptime, useAction, when } from './ui'
 
@@ -51,7 +51,7 @@ export function Systems({ path }: { path: string[] }) {
       {problem}
       {list.length === 0 && (
         <Card title="Connect your first system">
-          <p>Add an Unraid, Proxmox or Procyon server with a read-only credential. The controller can only look, until you turn on controls for that system.</p>
+          <p>Add a server with a read-only credential, or a printer. The controller can only look, until you turn on controls for that system.</p>
           <a className="btn main" href="#//add">Add a system</a>
         </Card>
       )}
@@ -59,6 +59,9 @@ export function Systems({ path }: { path: string[] }) {
     </>
   )
 }
+
+// Some systems, such as printers, have no load to show.
+const Load = ({ n }: { n: Node }) => n.cpu < 0 && n.memory < 0 ? <Tag tone="ok">Online</Tag> : <><Meter label="CPU" value={n.cpu} /><Meter label="Memory" value={n.memory} /></>
 
 function SystemCard({ s }: { s: System }) {
   const d = s.status.data
@@ -70,10 +73,10 @@ function SystemCard({ s }: { s: System }) {
       {s.updates > 0 && <a href="#/updates"><Tag tone="info" icon="up">{s.updates === 1 ? '1 update' : s.updates + ' updates'}</Tag></a>}
       {s.status.message && <p>{s.status.message}</p>}
       {old && s.status.goodAt && <p className="m">Last seen {ago(s.status.goodAt)}</p>}
-      {!old && d?.nodes?.slice(0, 4).map(n => (
+      {!old && d?.nodes?.filter(n => d.nodes!.length > 1 || !n.online || n.cpu >= 0 || n.memory >= 0).slice(0, 4).map(n => (
         <div key={n.name} className="nodebox">
           {d.nodes!.length > 1 && <b>{n.name}</b>}
-          {n.online ? <><Meter label="CPU" value={n.cpu} /><Meter label="Memory" value={n.memory} /></> : <Tag tone="bad">Offline</Tag>}
+          {n.online ? <Load n={n} /> : <Tag tone="bad">Offline</Tag>}
         </div>
       ))}
       {!old && issues.length > 0 && (
@@ -86,18 +89,41 @@ function SystemCard({ s }: { s: System }) {
   )
 }
 
-const kinds: Record<string, string> = { container: 'Containers', app: 'Apps', vm: 'Virtual machines', lxc: 'Linux containers' }
+const kinds: Record<string, string> = { container: 'Containers', app: 'Apps', vm: 'Virtual machines', lxc: 'Linux containers', game: 'Game servers', printer: 'Printer', job: 'Print queue' }
 const count = (g: Guest[]) => {
+  if (g[0].kind === 'printer') return ''
+  if (g[0].kind === 'job') return g.length === 1 ? '1 job' : g.length + ' jobs'
   const n = (state: string) => g.filter(x => x.state === state).length
   return `${n('running')} of ${g.length} running${n('problem') ? `, ${n('problem')} with a problem` : ''}`
 }
 const guestTag = (g: Guest) =>
-  g.state === 'running' ? <Tag tone="ok">Running</Tag>
+  g.state === 'waiting' ? <Tag tone="idle">Waiting</Tag>
+    : g.kind === 'job' && g.state === 'running' ? <Tag tone="info">Printing</Tag>
+    : g.kind === 'job' && g.state === 'paused' ? <Tag tone="idle">On hold</Tag>
+    : g.kind === 'printer' && g.state === 'running' ? <Tag tone="ok">Working</Tag>
+    : g.kind === 'printer' && g.state === 'stopped' ? <Tag tone="idle">Paused</Tag>
+    : g.state === 'running' ? <Tag tone="ok">Running</Tag>
     : g.state === 'problem' ? <Tag tone="bad">Problem</Tag>
       : g.state === 'paused' ? <Tag tone="idle">Paused</Tag>
         : <Tag tone="idle" icon="stopped">Stopped</Tag>
 const storeTag = (s: Store) =>
   s.state === 'ok' ? <Tag tone="ok">OK</Tag> : s.state === 'warn' ? <Tag tone="warn">Warning</Tag> : s.state === 'bad' ? <Tag tone="bad">Problem</Tag> : <Tag tone="idle">Idle</Tag>
+
+const Supplies = ({ list }: { list: Supply[] }) => (
+  <Card title="Ink and toner" className="flush">
+    <table>
+      <thead><tr><th>Name</th><th>State</th><th>Level</th></tr></thead>
+      <tbody>{list.map((x, i) => (
+        <tr key={i + x.name}>
+          <td><b>{x.name}</b></td>
+          <td>{x.state === 'idle' ? <Tag tone="idle">Unknown</Tag> : x.state === 'ok' ? <Tag tone="ok">OK</Tag>
+            : <Tag tone={x.state === 'bad' ? 'bad' : 'warn'}>{x.waste ? 'Nearly full' : x.state === 'bad' ? 'Empty' : 'Low'}</Tag>}</td>
+          <td>{x.level < 0 ? <span className="m">{x.detail}</span> : <Meter label={x.waste ? 'Full' : 'Left'} value={x.level} level={x.state === 'bad' ? 'full' : x.state === 'warn' ? 'high' : ''} />}</td>
+        </tr>
+      ))}</tbody>
+    </table>
+  </Card>
+)
 
 function Detail({ s, reload }: { s: System; reload: () => Promise<void> }) {
   const [gone, setGone] = useState(false)
@@ -119,7 +145,7 @@ function Detail({ s, reload }: { s: System; reload: () => Promise<void> }) {
       </div>
       {error && <Note tone="bad">{error}</Note>}
       {!s.verified && <Note tone="warn">This system didn't say what its credential may do, so the controller can't promise that it is read-only.</Note>}
-      {s.url.startsWith('http://') && <Note tone="warn">This system is connected without encryption, so its credential crosses your network in the clear.</Note>}
+      {s.url.startsWith('http://') && s.kind !== 'printer' && <Note tone="warn">This system is connected without encryption, so its credential crosses your network in the clear.</Note>}
       <Card title="Status" side={s.status.checkedAt ? 'Checked ' + ago(s.status.checkedAt) : ''}>
         <div className="lr wrap"><StateTag state={s.status.state} />{d?.summary && <span className="m">{d.summary}</span>}</div>
         {s.status.message && <p>{s.status.message}</p>}
@@ -131,7 +157,7 @@ function Detail({ s, reload }: { s: System; reload: () => Promise<void> }) {
         <div className="grid">
           {d.nodes?.map(n => (
             <Card key={n.name} title={n.name || s.name} side={n.uptime > 0 ? 'Up ' + uptime(n.uptime) : ''}>
-              {n.online ? <><Meter label="CPU" value={n.cpu} /><Meter label="Memory" value={n.memory} />{n.note && <p className="m">Memory: {n.note}</p>}</> : <Tag tone="bad">Offline</Tag>}
+              {n.online ? <><Load n={n} />{n.note && <p className="m">Memory: {n.note}</p>}</> : <Tag tone="bad">Offline</Tag>}
             </Card>
           ))}
         </div>
@@ -155,6 +181,7 @@ function Detail({ s, reload }: { s: System; reload: () => Promise<void> }) {
             </Card>
           )
         })}
+        {!!d.supplies?.length && <Supplies list={d.supplies} />}
         {!!d.guests?.length && <Controls s={s} reload={reload} />}
         {!!d.stores?.length && (
           <Card title="Storage" className="flush">
@@ -244,9 +271,9 @@ function SystemForm({ old, done }: { old?: System; done: () => Promise<void> }) 
             <div className="row"><Button type="submit" look="main" disabled={busy}>{busy ? 'Connecting…' : old ? 'Save' : 'Connect'}</Button><a className="btn" href={old ? '#//system/' + old.id : '#/'}>Cancel</a></div>
           </form>
         </Card>
-        <Card title={`Make a read-only credential in ${k.name}`}>
+        <Card title={k.fields.length ? `Make a read-only credential in ${k.name}` : 'Find the address'}>
           <ol>{k.setup.map(x => <li key={x}>{x}</li>)}</ol>
-          <p className="m">The controller refuses credentials that can change things. It stores this one encrypted, and never shows it again.</p>
+          <p className="m">{k.fields.length ? 'The controller refuses credentials that can change things. It stores this one encrypted, and never shows it again.' : 'No credential is needed. The controller only looks, until you turn on controls.'}</p>
         </Card>
       </div>
       {cert && !question && (

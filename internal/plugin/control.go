@@ -11,12 +11,17 @@ const (
 	Start   = "start"
 	Stop    = "stop" // for a VM, a clean shutdown
 	Restart = "restart"
+	// For printers. Start and Stop resume and pause one.
+	Cancel   = "cancel"   // a print job
+	Identify = "identify" // blink or beep
 )
 
 // Control describes how a kind of system starts and stops its guests. It uses
 // a second credential, apart from the read-only one, that is kept in the
 // vault's locked group.
 type Control struct {
+	// Can says what it is for, unless that is to start, stop and restart.
+	Can    string   `json:"can,omitempty"`
 	Setup  []string `json:"setup"`
 	Fields []Field  `json:"fields"`
 	// Check accepts only a credential that can do little more than Act needs.

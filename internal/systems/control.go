@@ -70,6 +70,14 @@ func (m *Manager) SetControl(ctx context.Context, id string, secrets map[string]
 	return tx.Commit()
 }
 
+// ControlCan says what a system's control credential is used for.
+func ControlCan(id string) string {
+	if k, _ := kind(id); k.Control != nil && k.Control.Can != "" {
+		return k.Control.Can
+	}
+	return "start, stop and restart"
+}
+
 // DropControl forgets the control credential. It works with a locked vault.
 func (m *Manager) DropControl(id string) error {
 	res, err := m.db.Exec(`DELETE FROM credentials WHERE system_id=? AND grp='locked'`, id)
@@ -159,6 +167,8 @@ func (m *Manager) act(k plugin.Kind, s System, secrets map[string]string, guest,
 		return errors.New("the system refused the control credential: it may have expired")
 	case err != nil:
 		return err
+	case action == plugin.Identify: // it changes no state
+		return nil
 	}
 	// Many systems answer before the guest has really stopped or started, so
 	// look until its state shows it.
@@ -167,6 +177,7 @@ func (m *Manager) act(k plugin.Kind, s System, secrets map[string]string, guest,
 		case !seen:
 		case state == "": // it is gone, for example a container that removes itself
 			return nil
+		case action == plugin.Cancel: // it is done once the job is gone
 		case action == plugin.Stop && state == "stopped", action != plugin.Stop && state != "stopped":
 			return nil
 		}
@@ -175,6 +186,9 @@ func (m *Manager) act(k plugin.Kind, s System, secrets map[string]string, guest,
 			return errors.New("the controller was stopped before it saw the result")
 		case <-time.After(settleGap):
 		}
+	}
+	if action == plugin.Cancel {
+		return errors.New("the printer accepted this, but the job is still in its queue")
 	}
 	if action == plugin.Stop {
 		return errors.New("the system accepted this, but it hasn't stopped yet")

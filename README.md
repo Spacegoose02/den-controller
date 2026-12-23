@@ -1,13 +1,15 @@
 # Den Controller
 
-One control panel for a home lab: servers, containers, virtual machines and storage, on a desktop or a phone.
+One control panel for a home lab: servers, containers, virtual machines, storage, game servers and printers, on a desktop
+or a phone.
 
-It watches Unraid, Proxmox VE and Procyon servers with read-only credentials. If you turn on controls for a server, it
-can also start, stop and restart what runs there.
+It watches Unraid, Proxmox VE, Procyon and Ringtail servers with read-only credentials, and HP and other printers. If you
+turn on controls for one, it can also start, stop and restart what runs there, or cancel print jobs.
 
 - Status, load, containers, virtual machines, disks and problems for every server on one page
 - Every available update in one place: servers, packages, containers, apps and plugins
-- Start, stop and restart containers, apps and virtual machines, with a question before anything goes down
+- Ink and toner levels, paper jams and the print queue of any printer that supports IPP or AirPrint
+- Start, stop and restart containers, apps, virtual machines and game servers, with a question before anything goes down
 - Sign-in with a passkey, or with a password plus an authenticator app
 - Credentials stored encrypted, and an activity log that shows tampering
 - 58 themes: nuclear, retro, cyberpunk, modern and more
@@ -79,6 +81,7 @@ anything. Each system reports what it knows, and the page says what a system cou
 | Procyon | Apps, plugins, Procyon itself and the server's packages | Package updates need a Procyon release after v0.6.2. **Check now** makes Procyon ask the image registries again |
 | Proxmox VE | Packages on every node | Older versions show a read-only token only Proxmox's own packages. Updates inside guests aren't visible |
 | Unraid | Unraid itself, containers and plugins | Containers and plugins come from Unraid's own checks, which you turn on under Settings → Notifications |
+| Ringtail, printers | Nothing | They don't tell the controller about updates. Look on their own page |
 
 For Unraid itself, the controller asks Unraid's release server (`releases.unraid.net`) and sends only the installed
 version.
@@ -93,6 +96,8 @@ the read-only one, and the controller refuses one that can do much more than it 
 | Procyon | A token with the access "Start and stop" |
 | Unraid | An API key with the Viewer role, plus Update for Docker and VMs. Unraid has nothing narrower |
 | Proxmox VE | An API token with `VM.PowerMgmt` and `VM.Audit` only |
+| Ringtail | An API token that can control servers, best from a separate account with Operate access. It could also send console commands and make backups, because Ringtail has nothing narrower, but the controller doesn't do that |
+| Printers | No credential, only a name to show the printer. Cancel jobs, and on printers that support it, pause, resume, and blink or beep |
 
 These credentials are encrypted with a **vault passphrase** that isn't stored anywhere. The vault opens for 15 minutes
 when you enter it. If you lose the passphrase, the control credentials are gone and you have to make new ones.
@@ -100,6 +105,15 @@ when you enter it. If you lose the passphrase, the control credentials are gone 
 Virtual machines are asked to shut down cleanly and are never forced off. Every action and its result goes in the
 activity log. The controller has no buttons for its own container, as long as that is called `den-controller`, because
 nothing could start it again from here.
+
+## Printers
+
+Add a printer by its address, usually `https://192.168.1.x:631`, or `http://` if it has no https. It needs no password.
+The controller speaks IPP, the standard behind AirPrint, so HP, Brother, Canon, Epson and others work the same way. What
+you see depends on what the printer tells: some don't give exact ink levels or their queue. Settings such as Wi-Fi and
+paper trays stay on the printer's own page.
+
+Some printers cancel only jobs that were sent under the same user name as the one you enter for controls.
 
 ## Settings
 

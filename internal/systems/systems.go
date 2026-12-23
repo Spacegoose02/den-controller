@@ -20,7 +20,7 @@ import (
 
 const every = 30 * time.Second
 
-var Kinds = []plugin.Kind{plugin.Unraid, plugin.Proxmox, plugin.Procyon}
+var Kinds = []plugin.Kind{plugin.Unraid, plugin.Proxmox, plugin.Procyon, plugin.Ringtail, plugin.Printer}
 
 func kind(id string) (plugin.Kind, bool) {
 	for _, k := range Kinds {
@@ -221,7 +221,7 @@ func (m *Manager) check(ctx context.Context, in *Input) (k plugin.Kind, verified
 	}
 	if strings.HasPrefix(in.URL, "http://") {
 		in.Pin = ""
-		if !in.AllowHTTP {
+		if !in.AllowHTTP && len(k.Fields) > 0 {
 			return k, false, InputError{ErrHTTP}
 		}
 	}
