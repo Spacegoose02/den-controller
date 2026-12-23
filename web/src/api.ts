@@ -91,7 +91,8 @@ export type Status = {
   passkeySetup?: boolean; name?: string; needsFactor?: boolean; version?: string
 }
 export type Node = { name: string; online: boolean; cpu: number; memory: number; uptime: number; note?: string }
-export type Action = 'start' | 'stop' | 'restart' | 'cancel' | 'identify'
+export type Action = 'start' | 'stop' | 'restart' | 'update' | 'cancel' | 'identify'
+export type Job = { guest: string; name: string; action: Action; error?: string; waiting?: boolean }
 export type Guest = { id: string; actions?: Action[]; name: string; kind: string; node?: string; state: string; detail?: string; update?: boolean }
 export type Store = { name: string; kind: string; node?: string; used: number; total: number; temp: number; state: string; detail?: string }
 export type Supply = { name: string; level: number; waste?: boolean; state: string; detail?: string }
@@ -105,16 +106,16 @@ export type State = 'checking' | 'ok' | 'warn' | 'bad' | 'down' | 'auth' | 'cert
 export type System = {
   id: string; kind: string; kindName: string; name: string; url: string; pinned: boolean; verified: boolean
   logs: string[] | null // the kinds of guest with logs of their own, or null when it has none at all
-  updates: number; control: boolean; jobs?: { guest: string; action: Action; error?: string }[]
+  updates: number; control: boolean; jobs?: Job[]
   status: { state: State; message?: string; checkedAt?: number; goodAt?: number; data?: Snapshot }
 }
 export type Update = {
   id: string; kind: 'os' | 'packages' | 'container' | 'app' | 'plugin'; name: string; from?: string; to?: string
-  count?: number; security?: number; note?: string
+  count?: number; security?: number; note?: string; can?: boolean
   packages?: { name: string; from?: string; to: string; security?: boolean }[]
 }
 export type SystemUpdates = {
-  id: string; name: string; kindName: string; url: string; busy: boolean; error?: string; goodAt?: number; items: Update[]; notes: string[]
+  id: string; name: string; kindName: string; url: string; busy: boolean; error?: string; goodAt?: number; items: Update[]; notes: string[]; control: boolean; jobs?: Job[]; installNote?: string
 }
 export type CredentialField = { name: string; label: string; help: string; secret: boolean }
 export type Kind = {

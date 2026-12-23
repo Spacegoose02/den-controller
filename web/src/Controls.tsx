@@ -5,7 +5,8 @@ import { Button, Card, Dialog, Field, Note, Tag, useAction, type IconName } from
 type Words = { button: string; busy: string; icon: IconName }
 const machine = (g: Guest) => g.kind === 'vm' || g.kind === 'lxc'
 const words = (a: Action, g: Guest): Words =>
-  a === 'cancel' ? { button: 'Cancel job', busy: 'Cancelling', icon: 'bad' }
+  a === 'update' ? { button: 'Update', busy: 'Updating', icon: 'up' }
+    : a === 'cancel' ? { button: 'Cancel job', busy: 'Cancelling', icon: 'bad' }
     : a === 'identify' ? { button: 'Find it', busy: 'Calling it', icon: 'bulb' }
     : g.kind === 'printer' && a === 'start' ? { button: 'Resume', busy: 'Resuming', icon: 'play' }
     : g.kind === 'printer' && a === 'stop' ? { button: 'Pause', busy: 'Pausing', icon: 'idle' }
@@ -17,7 +18,7 @@ const words = (a: Action, g: Guest): Words =>
 /** What a guest is doing because of a button, or else its usual tag. */
 export function JobTag({ s, g, children }: { s: System; g: Guest; children: ReactNode }) {
   const j = s.jobs?.find(j => j.guest === g.id && !j.error)
-  return j ? <Tag tone="info" icon="sync">{words(j.action, g).busy}…</Tag> : children
+  return j ? <Tag tone="info" icon="sync">{j.waiting ? 'Waiting to update' : words(j.action, g).busy + '…'}</Tag> : children
 }
 export function JobError({ s, g }: { s: System; g: Guest }) {
   const j = s.jobs?.find(j => j.guest === g.id && j.error)

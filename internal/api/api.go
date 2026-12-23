@@ -684,7 +684,7 @@ func (s *Server) act(_ http.ResponseWriter, r *http.Request) (any, error) {
 	if err := read(r, &in); err != nil {
 		return nil, err
 	}
-	word := map[string]string{plugin.Start: "Start", plugin.Stop: "Stop", plugin.Restart: "Restart", plugin.Cancel: "Cancel", plugin.Identify: "Identify"}[in.Action]
+	word := map[string]string{plugin.Start: "Start", plugin.Stop: "Stop", plugin.Restart: "Restart", plugin.Install: "Update", plugin.Cancel: "Cancel", plugin.Identify: "Identify"}[in.Action]
 	if word == "" {
 		return nil, fail(422, "input", "unknown action")
 	}

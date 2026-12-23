@@ -24,6 +24,10 @@ type Updates struct {
 	GoodAt   int64           `json:"goodAt,omitempty"` // when Items was read
 	Items    []plugin.Update `json:"items"`
 	Notes    []string        `json:"notes"`
+	Control  bool            `json:"control"` // whether there is a credential to install them with
+	Jobs     []Job           `json:"jobs,omitempty"`
+	// InstallNote says what happens when an update goes wrong.
+	InstallNote string `json:"installNote,omitempty"`
 }
 
 func (m *Manager) watchUpdates(ctx context.Context, s System, r *running) {
@@ -80,8 +84,15 @@ func (m *Manager) AllUpdates() ([]Updates, error) {
 			u = r.updates
 		}
 		u.ID, u.Name, u.KindName, u.URL = s.ID, s.Name, s.KindName, s.URL
-		if u.Items == nil {
-			u.Items = []plugin.Update{}
+		k, _ := kind(s.Kind)
+		items := make([]plugin.Update, len(u.Items))
+		for i, x := range u.Items {
+			x.Can = k.Control.CanInstall(x)
+			items[i] = x
+		}
+		u.Items, u.Control, u.Jobs = items, s.Control, m.jobsOf(s.ID)
+		if k.Control != nil {
+			u.InstallNote = k.Control.InstallNote
 		}
 		if u.Notes == nil {
 			u.Notes = []string{}
@@ -96,11 +107,16 @@ func (m *Manager) CheckUpdates() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, r := range m.live {
-		select {
-		case r.pokeUpdates <- struct{}{}:
-			r.updates.Busy = true
-		default:
-		}
+		r.askUpdates()
+	}
+}
+
+// askUpdates makes a system look for updates soon. The caller holds m.mu.
+func (r *running) askUpdates() {
+	select {
+	case r.pokeUpdates <- struct{}{}:
+		r.updates.Busy = true
+	default:
 	}
 }
 
