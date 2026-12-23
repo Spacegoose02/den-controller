@@ -38,6 +38,7 @@ var Ringtail = Kind{
 	},
 	ReadOnly: ringtailReadOnly,
 	Fetch:    ringtailFetch,
+	Logs:     ringtailLogs,
 	Updates: func(context.Context, *Client, bool) (*Updates, error) {
 		u := &Updates{}
 		u.note("Ringtail doesn't tell API tokens about updates, for itself or for its games. Look in Ringtail.")

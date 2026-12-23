@@ -96,6 +96,7 @@ warnings and errors. It uses the read-only credentials and stores nothing.
 |---|---|---|
 | Procyon | The system log, the kernel, Procyon itself, failed services, and each app and container | Procyon sends about 12 KB at a time. Search looks further back |
 | Proxmox VE | Every node's tasks, and what Proxmox did with each guest | A node's system log needs one more right, `Sys.Syslog`, in a role of its own on path `/`. Logs inside guests aren't visible |
+| Ringtail | Each game server's console, and its last 10 crashes | Ringtail keeps the last 1000 console lines, and starts empty when it restarts |
 | Unraid | The files in `/var/log`, and each container | Unraid's API leaves out what a container writes to its error output |
 
 The controller hides passwords, tokens, keys and one-time codes, its own setup code included, before a log leaves it.

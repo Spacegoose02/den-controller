@@ -11,7 +11,7 @@ type Source = { id: string; name: string; group?: string }
 type Line = { at?: string; level?: 'warn' | 'err'; text: string }
 type LogPage = { lines: Line[]; notes: string[]; hidden: number; searched: number }
 
-const kinds: Record<string, string> = { container: 'Containers', app: 'Apps', vm: 'Virtual machines', lxc: 'Linux containers' }
+const kinds: Record<string, string> = { container: 'Containers', app: 'Apps', vm: 'Virtual machines', lxc: 'Linux containers', game: 'Game servers' }
 const every = 5000
 const time = new Intl.DateTimeFormat([], { dateStyle: 'medium', timeStyle: 'medium' })
 const at = (s: string) => { const d = new Date(s); return isNaN(d.getTime()) ? s : time.format(d) }
