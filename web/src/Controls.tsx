@@ -5,7 +5,8 @@ import { Button, Card, Dialog, Field, Note, Tag, useAction, type IconName } from
 type Words = { button: string; busy: string; icon: IconName }
 const machine = (g: Guest) => g.kind === 'vm' || g.kind === 'lxc'
 const words = (a: Action, g: Guest): Words =>
-  a === 'start' ? { button: 'Start', busy: 'Starting', icon: 'play' }
+  a === 'update' ? { button: 'Update', busy: 'Updating', icon: 'up' }
+    : a === 'start' ? { button: 'Start', busy: 'Starting', icon: 'play' }
     : a === 'restart' ? { button: 'Restart', busy: 'Restarting', icon: 'sync' }
       : machine(g) ? { button: 'Shut down', busy: 'Shutting down', icon: 'stopped' }
         : { button: 'Stop', busy: 'Stopping', icon: 'stopped' }
@@ -13,7 +14,7 @@ const words = (a: Action, g: Guest): Words =>
 /** What a guest is doing because of a button, or else its usual tag. */
 export function JobTag({ s, g, children }: { s: System; g: Guest; children: ReactNode }) {
   const j = s.jobs?.find(j => j.guest === g.id && !j.error)
-  return j ? <Tag tone="info" icon="sync">{words(j.action, g).busy}…</Tag> : children
+  return j ? <Tag tone="info" icon="sync">{j.waiting ? 'Waiting to update' : words(j.action, g).busy + '…'}</Tag> : children
 }
 export function JobError({ s, g }: { s: System; g: Guest }) {
   const j = s.jobs?.find(j => j.guest === g.id && j.error)
@@ -74,8 +75,8 @@ export function Controls({ s, reload }: { s: System; reload: () => Promise<void>
     <Card title="Controls" side={s.control ? <Tag tone="ok">On</Tag> : 'Off'}>
       {!open && <>
         <p>{s.control
-          ? 'You can start, stop and restart things here. Each one is written to the activity log.'
-          : `Start, stop and restart what runs on ${s.name}. This needs a second credential, kept apart from the read-only one and locked with your vault passphrase.`}</p>
+          ? 'You can start, stop and restart things here, and install the updates that this system allows. Each one is written to the activity log.'
+          : `Start, stop, restart and update what runs on ${s.name}. This needs a second credential, kept apart from the read-only one and locked with your vault passphrase.`}</p>
         {error && <Note tone="bad">{error}</Note>}
         <div className="row">
           <Button look={s.control ? undefined : 'main'} onClick={() => { clear(); setOpen(true) }}>{s.control ? 'Replace credential' : 'Turn on controls'}</Button>
