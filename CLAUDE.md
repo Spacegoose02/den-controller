@@ -71,7 +71,9 @@ Several people add features at once, so each one goes in its own files. `init` f
   `vault.Locked` one with the control credential, which fails with the "locked" error until the vault is open.
 - **A page:** `web/src/pages/Name.tsx` exporting `page`. **A card on a system's page:** `web/src/system/Name.tsx`
   exporting `section`. **A card in Settings:** `web/src/settings/Name.tsx` exporting `setting`. Types and order numbers
-  are in `web/src/extend.ts`. Phones show the first four pages, and the rest under More.
+  are in `web/src/extend.ts`. Phones show the four pages in `onPhone` (`web/src/App.tsx`), and the rest under More.
+- **A card on the Systems page:** `web/src/cards/Name.tsx` exporting `card`. The owner moves, resizes and hides cards, so it must
+  fit any size and every theme's font. Its `id` never changes, because saved arrangements (`internal/api/board.go`) name it.
 - **A tool for the AI chat and MCP:** `s.AI.Add(assistant.Tool{…})` inside a `feature`. The rules are on `assistant.Tool`.
 - **Styles:** a CSS file next to the component, imported by it, with class names that start with the feature's name.
 - A power that the system's control credential doesn't need gets a credential of its own in the "locked" group, so that

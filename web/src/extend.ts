@@ -26,3 +26,19 @@ const sorted = <T extends { order: number }>(l: T[]) => l.sort((a, b) => a.order
 export const pages = sorted(Object.values(import.meta.glob<Page>('./pages/*.tsx', { eager: true, import: 'page' })))
 export const sections = sorted(Object.values(import.meta.glob<Section>('./system/*.tsx', { eager: true, import: 'section' })))
 export const settings = sorted(Object.values(import.meta.glob<Setting>('./settings/*.tsx', { eager: true, import: 'setting' })))
+
+/**
+ * A card on the Systems page that isn't one system, such as the hottest disk. Put it in cards/<Name>.tsx and export it as `card`.
+ * The owner can move, resize and hide it, so it must fit any size: put the most important thing first and let the rest be cut off.
+ */
+export type BoardCard = {
+  id: string // stays the same forever, because saved arrangements name it
+  name: string
+  order: number // Needs you is 0
+  w: number; h: number // how large it starts, in columns of 12 and rows
+  start: boolean // on the page from the start, or only offered under Arrange
+  shows?: (list: System[]) => boolean // left out when there is nothing it could ever show
+  side?: (list: System[]) => string
+  Component: ComponentType<{ list: System[]; reload: () => Promise<void> }>
+}
+export const cards = sorted(Object.values(import.meta.glob<BoardCard>('./cards/*.tsx', { eager: true, import: 'card' })))

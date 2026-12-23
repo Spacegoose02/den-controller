@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from 'react'
 import { api, ApiError, type Cert, type Guest, type Kind, type Node, type Store, type System, type UPS } from './api'
+import { Board } from './board/Board'
 import { Controls, CredentialFields, GuestActions, JobError, JobTag } from './Controls'
 import { sections } from './extend'
 import { LogLink } from './LogLink'
@@ -41,56 +42,22 @@ export function Systems({ path }: { path: string[] }) {
   if (view === 'edit' && one) return <SystemForm key={one.id} old={one} done={load} />
   if (view === 'system' && one) return <>{problem}<Detail s={one} reload={load} controls={part === 'controls'} /></>
 
-  const trouble = list.filter(s => !['ok', 'checking'].includes(s.status.state))
   return (
     <>
-      <div className="head">
-        <div>
-          <h1>Systems</h1>
-          <p>{list.length === 0 ? 'Nothing connected yet' : trouble.length ? `${trouble.length} of ${list.length} need attention` : `All ${list.length} are healthy`}</p>
-        </div>
-        {list.length > 0 && <a className="btn" href="#//add">Add a system</a>}
-      </div>
       {problem}
-      {list.length === 0 && (
+      {list.length > 0 ? <Board list={list} reload={load} /> : <>
+        <div className="head"><div><h1>Systems</h1><p>Nothing connected yet</p></div></div>
         <Card title="Connect your first system">
           <p>Add a server, service or network device with a read-only credential, or a printer. The controller can only look, until you turn on controls for that system.</p>
           <a className="btn main" href="#//add">Add a system</a>
         </Card>
-      )}
-      <div className="grid">{list.map(s => <SystemCard key={s.id} s={s} />)}</div>
+      </>}
     </>
   )
 }
 
 // Some systems, such as printers, have no load to show.
 const Load = ({ n }: { n: Node }) => n.cpu < 0 && n.memory < 0 ? <Tag tone="ok">Online</Tag> : <><Meter label="CPU" value={n.cpu} /><Meter label="Memory" value={n.memory} /></>
-
-function SystemCard({ s }: { s: System }) {
-  const d = s.status.data
-  const issues = d?.issues ?? []
-  const old = !!d && ['down', 'auth', 'cert'].includes(s.status.state)
-  return (
-    <Card title={<a href={'#//system/' + s.id}>{s.name}</a>} side={s.kindName}>
-      <div className="lr wrap"><StateTag state={s.status.state} />{d?.summary && <span className="m">{d.summary}</span>}</div>
-      {s.updates > 0 && <a href="#/updates"><Tag tone="info" icon="up">{s.updates === 1 ? '1 update' : s.updates + ' updates'}</Tag></a>}
-      {s.status.message && <p>{s.status.message}</p>}
-      {old && s.status.goodAt && <p className="m">Last seen {ago(s.status.goodAt)}</p>}
-      {!old && d?.nodes?.filter(n => d.nodes!.length > 1 || !n.online || n.cpu >= 0 || n.memory >= 0).slice(0, 4).map(n => (
-        <div key={n.name} className="nodebox">
-          {d.nodes!.length > 1 && <b>{n.name}</b>}
-          {n.online ? <Load n={n} /> : <Tag tone="bad">Offline</Tag>}
-        </div>
-      ))}
-      {!old && issues.length > 0 && (
-        <ul className="issues">
-          {issues.slice(0, 3).map(i => <li key={i.text}><Tag tone={i.level === 'bad' ? 'bad' : 'warn'}>{i.text}</Tag></li>)}
-          {issues.length > 3 && <li><a href={'#//system/' + s.id}>{issues.length - 3} more</a></li>}
-        </ul>
-      )}
-    </Card>
-  )
-}
 
 const kinds: Record<string, string> = { container: 'Containers', app: 'Apps', vm: 'Virtual machines', lxc: 'Linux containers', game: 'Game servers', printer: 'Printer', job: 'Print queue' }
 const count = (g: Guest[]) => {
