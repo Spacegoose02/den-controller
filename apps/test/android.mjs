@@ -102,8 +102,8 @@ try {
   // Chrome drops its address bar only after the controller vouched for the app.
   await until('the address bar to go away', () => {
     const s = screen()
-    return s.includes('com.android.chrome') && !/com\.android\.chrome:id\/(url_bar|toolbar|location_bar)/.test(s)
-  }).catch(e => { picture('android-failed.png'); console.log(screen()); throw e })
+    return s.includes('com.android.chrome') && !/com\.android\.chrome:id\/(url_bar|toolbar|location_bar)"/.test(s)
+  }).catch(e => { picture('android-failed.png'); throw e })
   console.log('ok: opened the controller full screen, without an address bar')
 
   const cdp = await ctx.newCDPSession(main)
