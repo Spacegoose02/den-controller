@@ -324,7 +324,7 @@ func TestSystems(t *testing.T) {
 	}
 	// A credential that can change things is refused.
 	x["allowHttp"] = true
-	if out := r.want(422, "POST", "/api/systems", x); !strings.Contains(out["error"].(string), "VM.PowerMgmt") {
+	if out := r.want(422, "POST", "/api/systems", x); !strings.Contains(out["error"].(string), "needs the read-only one") {
 		t.Errorf("powerful token: %v", out)
 	}
 	// An unknown certificate is refused until it is pinned.

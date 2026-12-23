@@ -84,7 +84,7 @@ function SystemCard({ s, reload }: { s: SystemUpdates; reload: () => Promise<voi
       <div className="pad">
         {s.jobs?.filter(j => j.action === 'update' && j.error).map(j => <Note key={j.guest} tone="bad">{j.name} wasn't updated properly. {j.error}.</Note>)}
         {ready.length > 1 && <div className="row"><Button look="main" icon="up" onClick={() => start(ready)}>Update all {ready.length}</Button></div>}
-        {!s.control && s.items.some(u => u.can) && <p><a href={'#//system/' + s.id}>Turn on controls for {s.name}</a> to install {others ? 'some of these' : 'these'} from here.</p>}
+        {!s.control && s.items.some(u => u.can) && <p><a href={`#//system/${s.id}/controls`}>Turn on controls for {s.name}</a> to install {others ? 'some of these' : 'these'} from here.</p>}
         {s.error && <Note tone="bad">Couldn't check: {s.error}.{s.goodAt && ' The list is from the last check that worked.'}</Note>}
         {items.length === 0 && s.goodAt && <Tag tone={s.notes.length ? 'info' : 'ok'}>No updates found</Tag>}
         {items.length === 0 && !s.goodAt && !s.error && <p className="m">Checking…</p>}
