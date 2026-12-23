@@ -18,6 +18,9 @@ import (
 // the one that was tested. Before 26.7.6 it couldn't set addresses at all.
 const opnNetworksSince = "26.7.10"
 
+// opnRelease finds 26.7.11 in versions such as 26.7.11p3 and 26.7.11_2.
+var opnRelease = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*`)
+
 // opnReadNetworks reads the interfaces and VLANs, if they can be changed.
 func opnReadNetworks(ctx context.Context, c *Client, s *FirewallState, h opnUndoState) error {
 	var vlans, all struct{ Rows []opnRow }
@@ -34,7 +37,7 @@ func opnReadNetworks(ctx context.Context, c *Client, s *FirewallState, h opnUndo
 	case h.Version < 3: // it would leave a new interface running after an undo
 		s.Notes = append(s.Notes, "To change interfaces and VLANs, paste the commands under Controls on the firewall again. Its undo helper is from an older version.")
 		return nil
-	case h.System == "" || newer(opnNetworksSince, strings.Split(h.System, "_")[0]):
+	case h.System == "" || newer(opnNetworksSince, opnRelease.FindString(h.System)):
 		s.Notes = append(s.Notes, "Changing interfaces and VLANs needs OPNsense "+opnNetworksSince+" or newer.")
 		return nil
 	}

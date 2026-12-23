@@ -142,13 +142,13 @@ func TestFirewallNetworks(t *testing.T) {
 		}
 	}
 	n.no = ""
-	for _, v := range []string{"", "26.7.9", "26.7", "26.1.12_1"} {
+	for _, v := range []string{"", "26.7.9", "26.7", "26.1.12_1", "26.7.9p11"} {
 		n.system = v
 		if out := r.want(200, "GET", fw, nil); out["networks"] != nil || !strings.Contains(fmt.Sprint(out["notes"]), "needs OPNsense") {
 			t.Error(v, out)
 		}
 	}
-	n.system = "26.7.10_2"
+	n.system = "26.7.11p3"
 	out := r.want(200, "GET", fw, nil)
 	if l := out["networks"].([]any); len(l) != 2 || l[0].(map[string]any)["address"] != "192.168.1.1/24" || l[1].(map[string]any)["name"] != "WAN" || l[1].(map[string]any)["fixed"] != "DHCP" {
 		t.Error(out)
