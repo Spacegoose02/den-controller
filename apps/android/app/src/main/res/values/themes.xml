@@ -4,6 +4,7 @@
         <item name="android:windowBackground">@color/background</item>
         <item name="android:textColorPrimary">@color/text</item>
         <item name="colorAccent">@color/main</item>
+        <item name="android:windowLightStatusBar">@bool/light</item>
     </style>
     <!-- MainActivity shows nothing itself while the browser opens. -->
     <style name="Theme.Den.Launcher">

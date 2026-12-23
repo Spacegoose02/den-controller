@@ -41,6 +41,11 @@
             android:exported="true"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- Opens the browser's settings for the controller. The library's launcher crashes without it. -->
+        <activity
+            android:name="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Den.Launcher" />
         <activity
             android:name="com.google.androidbrowserhelper.trusted.FocusActivity"
             android:exported="false" />
