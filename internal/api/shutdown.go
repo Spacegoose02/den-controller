@@ -13,6 +13,11 @@ func init() {
 		if err != nil {
 			log.Printf("shutdown: %v", err)
 		}
+		if s.Health != nil { // set by the health feature, whose file comes first
+			m.Alerts = s.Health
+		} else {
+			log.Print("shutdown: no alerts, because the health feature isn't there")
+		}
 		go m.Watch()
 		shutdownRoutes(s, h, m)
 	})
