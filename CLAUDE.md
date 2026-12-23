@@ -12,6 +12,8 @@
 - A plugin's `Updates` only looks. When a system can't tell something, add a note, so an empty list never passes for "up
   to date". Update IDs match guest IDs. Installing goes through `Control.Install`, for the kinds in `Installs`. Only add
   a kind there if the control credential is enough for it, and check that the update really happened.
+- Logs hold other programs' secrets. Whatever shows or passes on a log gets it from `Systems.ReadLog`, which hides them
+  (`internal/plugin/redact.go`). Never use a plugin's `Logs.Read` directly. Add a test line for each new kind of secret.
 - Vault groups: "always" holds read-only credentials and opens with the key file. "locked" needs the passphrase and is
   for anything that can change a system. Never put a powerful credential in "always".
 - Every route in `internal/api` names the sign-in level it needs. Sensitive ones use `confirmed`. Record changes in the
