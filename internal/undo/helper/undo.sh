@@ -119,7 +119,7 @@ restore)
 	;;
 boot)
 	# Nothing has read the settings yet, and OPNsense's tools aren't ready.
-	rm -rf "$DIR/starting"
+	rm -rf "$DIR/starting" "$DIR/closing" "$LEFT" "$PID"
 	[ -n "$now" ] || exit 0
 	if intact; then cp "$SAVED" "$CONFIG" && flush "$CONFIG" && finish "$now" restarted; else finish "$now" damaged; fi
 	;;
@@ -128,8 +128,12 @@ status)
 	[ -n "$now" ] && open=true
 	ready=false
 	valid "$CONFIG" && [ -x "$RELOAD" ] && [ -f "$HERE/restore.php" ] && ready=true
+	# After a power cut, files that weren't flushed can be empty.
+	left=$(cat "$LEFT" 2>/dev/null)
+	case "$left" in ''|*[!0-9]*) left=0 ;; esac
 	set -- $(cat "$LAST" 2>/dev/null)
-	reply "\"status\":\"ok\",\"version\":1,\"ready\":$ready,\"open\":$open,\"id\":\"$now\",\"left\":$(cat "$LEFT" 2>/dev/null || echo 0),\"last\":{\"id\":\"$1\",\"result\":\"$2\",\"at\":${3:-0}}"
+	case "$3" in ''|*[!0-9]*) set -- "" "" 0 ;; esac
+	reply "\"status\":\"ok\",\"version\":1,\"ready\":$ready,\"open\":$open,\"id\":\"$now\",\"left\":$left,\"last\":{\"id\":\"$1\",\"result\":\"$2\",\"at\":$3}"
 	;;
 *) fail "Unknown command" ;;
 esac

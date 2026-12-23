@@ -176,6 +176,11 @@ def ended(result):
     return isinstance(a, dict) and not a["open"] and a["last"]["result"] == result
 
 
+def settled():
+    a = api("denundo/service/status")
+    return isinstance(a, dict) and a.get("open") is False
+
+
 def test_own_access():
     before = settings()
     start()
@@ -314,7 +319,7 @@ def test(times):
             except (AssertionError, KeyError, TypeError, SystemExit, OSError, subprocess.SubprocessError) as e:
                 bad += 1
                 word = f"FAILED: {e}"
-                until(lambda: reachable() and not api("denundo/service/status")["open"], 200)
+                until(settled, 200)
             print(f"{n + 1}  {f.__name__[5:]:<11} {time.time() - t:4.0f} s  {word}", flush=True)
     print("FAILED:" if bad else "All passed:", f"{bad} of {times * 9} failed")
 

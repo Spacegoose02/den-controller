@@ -181,6 +181,22 @@ func TestReloadFails(t *testing.T) {
 	}
 }
 
+func TestPowerCut(t *testing.T) {
+	f := newFirewall(t)
+	f.run("keep", f.start("30"))
+	for _, name := range []string{"left", "last", "open", "pid"} {
+		f.write("state/"+name, "")
+	}
+	if a := f.run("status"); a.Status != "ok" || a.Open || a.Left != 0 {
+		t.Errorf("with empty files: %+v", a)
+	}
+	f.run("boot")
+	if f.read("config.xml") != after {
+		t.Error("a restart without an open change touched the settings")
+	}
+	f.run("keep", f.start("30"))
+}
+
 func TestBroken(t *testing.T) {
 	f := newFirewall(t)
 	id := f.start("30")
