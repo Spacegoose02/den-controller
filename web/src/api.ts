@@ -130,3 +130,15 @@ export type Account = {
   sessions: { id: number; agent: string; ip: string; createdAt: number; seenAt: number; current: boolean }[]
 }
 export type AuditEntry = { id: number; at: number; actor: string; ip: string; action: string; target: string; result: string; detail: string }
+export type Suggestion = {
+  id: string; system: string; systemId: string; guest: string; item: string; kind: string; action: Action
+  reason: string; by: string; at: number; state: 'waiting' | 'approved' | 'dismissed' | 'expired'
+}
+export type Chat = {
+  items: { role: 'user' | 'assistant' | 'tool' | 'suggestion' | 'error'; text: string }[]
+  busy: boolean; suggestions: Suggestion[]
+}
+export type AISettings = {
+  model: { provider: '' | 'claude' | 'compatible'; url: string; model: string; hasKey: boolean }
+  apps: { id: string; name: string; suggest: boolean; madeAt: number; usedAt?: number }[]
+}
