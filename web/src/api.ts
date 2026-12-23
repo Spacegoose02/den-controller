@@ -90,7 +90,7 @@ export type Status = {
   needsSetup: boolean; signedIn: boolean; secure: boolean; passkeys: boolean; passkeyLogin: boolean
   passkeySetup?: boolean; name?: string; needsFactor?: boolean; version?: string
 }
-export type Node = { name: string; online: boolean; cpu: number; memory: number; uptime: number; note?: string }
+export type Node = { name: string; online: boolean; cpu: number; memory: number; uptime: number; temp: number; note?: string }
 export type Action = 'start' | 'stop' | 'restart' | 'update' | 'cancel' | 'identify'
 export type Job = { guest: string; name: string; action: Action; error?: string; waiting?: boolean }
 export type Guest = { id: string; actions?: Action[]; name: string; kind: string; node?: string; state: string; detail?: string; update?: boolean }
@@ -100,7 +100,7 @@ export type UPS = { id: string; name: string; state: 'online' | 'battery' | 'low
 export type Snapshot = {
   supplies?: Supply[]
   version: string; summary: string
-  nodes: Node[] | null; guests: Guest[] | null; stores: Store[] | null; ups: UPS[] | null; issues: { level: string; text: string }[] | null
+  nodes: Node[] | null; guests: Guest[] | null; stores: Store[] | null; ups: UPS[] | null; issues: { level: string; text: string }[] | null; notes?: string[]
   array?: { state: 'started' | 'stopped' | 'other'; busy?: string }
 }
 export type State = 'checking' | 'ok' | 'warn' | 'bad' | 'down' | 'auth' | 'cert'

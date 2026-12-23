@@ -23,6 +23,7 @@ import (
 	"github.com/Spacegoose02/den-controller/internal/assistant"
 	"github.com/Spacegoose02/den-controller/internal/audit"
 	"github.com/Spacegoose02/den-controller/internal/auth"
+	"github.com/Spacegoose02/den-controller/internal/health"
 	"github.com/Spacegoose02/den-controller/internal/plugin"
 	"github.com/Spacegoose02/den-controller/internal/systems"
 	"github.com/Spacegoose02/den-controller/internal/vault"
@@ -36,6 +37,7 @@ type Server struct {
 	Vault   *vault.Vault
 	Audit   *audit.Log
 	Systems *systems.Manager
+	Health  *health.Monitor // set by Handler; other features can send alerts with it
 	AI      *assistant.Assistant
 	Web     fs.FS
 	Version string

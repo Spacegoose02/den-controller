@@ -12,6 +12,11 @@
 - A plugin's `Updates` only looks. When a system can't tell something, add a note, so an empty list never passes for "up
   to date". Update IDs match guest IDs. Installing goes through `Control.Install`, for the kinds in `Installs`. Only add
   a kind there if the control credential is enough for it, and check that the update really happened.
+- Report a problem with `Snapshot.Report` and what it is about, so that the owner can choose whether it reaches the phone.
+  Put names in as strings and readings as numbers: the names make the issue's key, which must stay the same while the
+  numbers change. Say what a system can't tell in `Notes`. Slow reads, or ones that wake disks, go in a plugin's `Disks`.
+- `s.Health.Event` sends a one-time alert to the phone, and `s.Health.Mute` keeps a system quiet while it is down on
+  purpose. Read `s.Health` when a request or check runs, not in `feature`.
 - DNS servers: a plugin adds itself to `dnsKinds`. Changes go through `DNSChange.Prepare`, which protects the
   controller's own name, and `internal/dns`, which reads back and offers undo. Never add upstream servers or DHCP there.
 - AdGuard Home's control credential is its full login, because it has no other. The owner approved this exception for
