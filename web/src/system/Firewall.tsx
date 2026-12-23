@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, type System } from '../api'
 import type { Section } from '../extend'
 import { ago, Button, Card, Dialog, Field, Note, Tag, useAction } from '../ui'
@@ -26,6 +26,7 @@ function Firewall({ s }: { s: System }) {
   const [ends, setEnds] = useState(0) // when the firewall takes the open change back
   const [ask, setAsk] = useState<{ change: Change; list: List }>()
   const [doing, setDoing] = useState('')
+  const [last, setLast] = useState('') // the list of the last attempt, which shows its error
   const { busy, error, run, clear } = useAction()
   const at = `/systems/${s.id}/firewall`
   const show = useCallback((x: View) => { setV(x); setEnds(x.open ? Date.now() + x.open.left * 1000 : 0) }, [])
@@ -33,9 +34,10 @@ function Firewall({ s }: { s: System }) {
   // With an open vault this shows right away. Otherwise wait for the button instead of asking for a passphrase.
   useEffect(() => { void quiet() }, [quiet])
 
-  const open = () => run(async () => show(await api<View>('GET', at)))
+  const open = () => { setLast(''); return run(async () => show(await api<View>('GET', at))) }
   const send = async (change: Change) => {
     setDoing('Making the change…')
+    setLast(change.list)
     const ok = await run(async () => show(await api<View>('POST', at, change)))
     setDoing('')
     if (ok) setAsk(undefined)
@@ -43,6 +45,7 @@ function Firewall({ s }: { s: System }) {
     return ok
   }
   const settle = async (what: 'keep' | 'undo') => {
+    setLast('')
     setDoing(what === 'keep' ? 'Keeping it…' : 'Putting the old settings back…')
     if (!await run(async () => show(await api<View>('POST', `${at}/${what}`, { id: v?.open?.id })))) void quiet()
     setDoing('')
@@ -60,7 +63,7 @@ function Firewall({ s }: { s: System }) {
   const locked = busy || !!v.open || !v.ready
   return (
     <>
-      {error && !ask && <Note tone="bad">{error}</Note>}
+      {error && !ask && !last && <Note tone="bad">{error}</Note>}
       {v.open && <Open key={v.open.id} text={v.open.text} ends={ends} busy={busy} doing={doing} settle={settle} look={quiet} />}
       {!v.open && v.last && results[v.last.result] && Date.now() / 1000 - v.last.at < 86400 && (
         <Note tone={v.last.result === 'damaged' ? 'bad' : 'warn'}>{results[v.last.result]}{v.last.text && ` It was: ${v.last.text}.`} <span className="m">{ago(v.last.at)}</span></Note>
@@ -71,7 +74,7 @@ function Firewall({ s }: { s: System }) {
         {v.lists.length === 0 && <p className="m">There are no lists of hosts or networks yet. Make one in OPNsense under Firewall → Aliases, and use it in a rule.</p>}
       </Card>
       {v.lists.map(l => (
-        <OneList key={l.id} l={l} locked={locked} doing={doing} send={send}
+        <OneList key={l.id} l={l} locked={locked} doing={last === l.id ? doing : ''} error={last === l.id && !ask ? error : ''} send={send}
           remove={address => { clear(); setAsk({ list: l, change: { do: 'remove', list: l.id, address } }) }} />
       ))}
       {ask && (
@@ -89,6 +92,9 @@ function Firewall({ s }: { s: System }) {
 function Open({ text, ends, busy, doing, settle, look }: { text: string; ends: number; busy: boolean; doing: string; settle: (what: 'keep' | 'undo') => void; look: () => Promise<void> }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(t) }, [])
+  // The list may be far down the page, and there isn't much time.
+  const top = useRef<HTMLDivElement>(null)
+  useEffect(() => top.current?.scrollIntoView({ block: 'center' }), [])
   const left = Math.max(0, Math.ceil((ends - now) / 1000))
   const over = left === 0
   // The firewall needs a moment to load the old settings, so look until it is done.
@@ -98,6 +104,7 @@ function Open({ text, ends, busy, doing, settle, look }: { text: string; ends: n
     return () => clearInterval(t)
   }, [over, busy, look])
   return (
+    <div ref={top}>
     <Card title="Does everything still work?" side={over ? <Tag tone="info" icon="sync">Taking it back</Tag> : <Tag tone="warn" icon="idle">{left} s left</Tag>}>
       <p role="status">{text ? <b>{text}.</b> : 'A change to the firewall is open.'} {over ? 'The time is up, so the firewall puts the old settings back.' : 'Try the internet and the devices you care about. Open a new page to do so, because connections from before the change can keep working.'}</p>
       {!over && <p className="m">Do nothing, and the firewall takes the change back. Undoing puts back all of the firewall&apos;s settings, so anything else that was changed in OPNsense since then is lost too.</p>}
@@ -107,10 +114,11 @@ function Open({ text, ends, busy, doing, settle, look }: { text: string; ends: n
         {doing && <span className="m">{doing}</span>}
       </div>}
     </Card>
+    </div>
   )
 }
 
-function OneList({ l, locked, doing, send, remove }: { l: List; locked: boolean; doing: string; send: (c: Change) => Promise<boolean>; remove: (address: string) => void }) {
+function OneList({ l, locked, doing, error, send, remove }: { l: List; locked: boolean; doing: string; error: string; send: (c: Change) => Promise<boolean>; remove: (address: string) => void }) {
   const [address, setAddress] = useState('')
   const [find, setFind] = useState('')
   const items = l.items.filter(i => i.toLowerCase().includes(find.trim().toLowerCase()))
@@ -130,7 +138,8 @@ function OneList({ l, locked, doing, send, remove }: { l: List; locked: boolean;
         <Field label={l.nets ? 'Address or network' : 'Address'} value={address} onChange={e => setAddress(e.target.value)} placeholder={l.nets ? '192.0.2.0/24' : '192.0.2.7'} autoCapitalize="none" spellCheck={false} required />
         <Button type="submit" look="main" icon="plus" disabled={locked}>Add</Button>
       </form>
-      {doing === 'Making the change…' && <p className="m" role="status">{doing}</p>}
+      {error && <Note tone="bad">{error}</Note>}
+      {doing && <p className="m" role="status">{doing}</p>}
     </Card>
   )
 }
