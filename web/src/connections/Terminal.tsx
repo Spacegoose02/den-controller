@@ -151,7 +151,7 @@ export default function Terminal({ c }: { c: Connection }) {
         <Button aria-pressed={ctrlOn} className={ctrlOn ? 'main' : ''} onClick={() => { hold(!ctrl.current); type.current('') }}>Ctrl</Button>
         {keys.map(([k, s]) => <Button key={k} aria-label={names[k]} disabled={state !== 'open'} onClick={() => type.current(s, k in names)}>{k}</Button>)}
       </div>
-      <p className="onbg conn-help">Leaving this page ends the shell. So do signing out, locking the vault, and 30 minutes without typing or using the controller. The activity log shows when a terminal was open, not what was typed.</p>
+      <p className="onbg conn-help">Leaving this page ends the shell. So do signing out, locking the vault, and the end of your sign-in after a day. The activity log shows when a terminal was open, not what was typed.</p>
     </>
   )
 }

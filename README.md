@@ -20,7 +20,7 @@ restart and update what runs there, change its DNS names and blocking, or cancel
 - Pause ad blocking, change local names, and block or allow domains on Technitium DNS and AdGuard Home, with undo
 - An assistant that looks at your systems and suggests what to do, with a model at home or Claude, and an MCP server for
   other AI apps
-- Sign-in with a passkey, or with a password plus an authenticator app
+- Sign-in with a passkey, or with a password plus an authenticator app. It lasts a day, or until you close the browser
 - Credentials stored encrypted, and an activity log that shows tampering
 - 58 themes: nuclear, retro, cyberpunk, modern and more
 - Apps for Windows, Linux and Android, or install it from the browser
@@ -238,8 +238,10 @@ the read-only one, and the controller refuses one that can do much more than it 
 | Technitium DNS | A token whose user may change Allowed, Blocked, Cache, the zones you choose and, for pausing, Settings |
 | AdGuard Home | Its full login, because it has no other kind |
 
-These credentials are encrypted with a **vault passphrase** that isn't stored anywhere. The vault opens for 15 minutes
-when you enter it. If you lose the passphrase, the control credentials are gone and you have to make new ones.
+These credentials are encrypted with a **vault passphrase** that isn't stored anywhere. The vault opens for a day
+when you enter it, or until you sign out or close the browser. The controller notices a closed browser when you next
+sign in with it, so sign out if you want it locked at once. If you lose the passphrase, the control credentials are gone
+and you have to make new ones.
 
 Virtual machines are asked to shut down cleanly and are never forced off. Every action and its result goes in the
 activity log. The controller has no buttons for its own container, as long as that is called `den-controller`, because
@@ -296,9 +298,9 @@ is saved, and only ever goes to the server and user it was entered for.
   controller. Your own private key or a password works too.
 - You accept a server's host key once. If it ever changes, the controller refuses to sign in until you accept the new
   one.
-- Opening a terminal asks for the vault passphrase and for proof that it's you, unless you gave them a few minutes ago.
-- A terminal ends when you leave its page, sign out, lock the vault by hand or remove the connection, and after 30
-  minutes without typing or using the controller.
+- Opening a terminal needs the vault passphrase, which you enter once a day.
+- A terminal ends when you leave its page, sign out, lock the vault by hand or remove the connection, and when your
+  sign-in ends after a day.
 - The activity log records when a terminal was open and to which server, but not what was typed in it.
 
 **SMB** browses the shares on a server and downloads files, and the log records each download. The controller never

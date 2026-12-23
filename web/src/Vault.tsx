@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
-import { Button, Card, Field, Note, Tag, useAction } from './ui'
+import { Button, Card, Field, Note, Tag, useAction, when } from './ui'
 
 /** Asks for the vault passphrase, or for a new one the first time. */
 export function PassphraseForm({ first, done, cancel }: { first: boolean; done: () => unknown; cancel?: () => void }) {
@@ -19,7 +19,7 @@ export function PassphraseForm({ first, done, cancel }: { first: boolean; done: 
       {first && <Field label="Passphrase again" type="password" autoComplete="new-password" value={again} onChange={e => setAgain(e.target.value)} required />}
       {error && <Note tone="bad">{error}</Note>}
       <div className="row">
-        <Button type="submit" look={cancel && 'main'} disabled={busy}>{first ? 'Set passphrase' : 'Unlock for 15 minutes'}</Button>
+        <Button type="submit" look={cancel && 'main'} disabled={busy}>{first ? 'Set passphrase' : 'Unlock'}</Button>
         {cancel && <Button onClick={cancel}>Cancel</Button>}
       </div>
     </form>
@@ -36,7 +36,7 @@ export function Vault() {
     <Card title="Credential vault" side={v.hasPassphrase ? <Tag tone={v.unlocked ? 'warn' : 'ok'}>{v.unlocked ? 'Unlocked' : 'Locked'}</Tag> : 'Not set up'}>
       <p>Read-only credentials are always available, so monitoring works while you're away. The ones that can start and stop things need this passphrase.</p>
       {!v.unlocked && <PassphraseForm key={String(v.hasPassphrase)} first={!v.hasPassphrase} done={load} />}
-      {v.unlocked && <><p>Locks again at {new Date(v.until! * 1000).toLocaleTimeString([], { timeStyle: 'short' })}.</p>{error && <Note tone="bad">{error}</Note>}<Button disabled={busy} onClick={() => run(async () => { await api('POST', '/vault/lock'); await load() })}>Lock now</Button></>}
+      {v.unlocked && <><p>Open until {when(v.until!)}, or until you close the browser or sign out.</p>{error && <Note tone="bad">{error}</Note>}<Button disabled={busy} onClick={() => run(async () => { await api('POST', '/vault/lock'); await load() })}>Lock now</Button></>}
     </Card>
   )
 }
