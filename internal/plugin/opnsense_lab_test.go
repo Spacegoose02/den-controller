@@ -204,7 +204,7 @@ func paste(ctx context.Context, text string) (string, error) {
 	for {
 		n, err := out.Read(b)
 		all.Write(b[:n])
-		if s := strings.TrimRight(all.String(), " "); !pasted && (strings.HasSuffix(s, "#") || strings.HasSuffix(s, "%")) {
+		if s := all.String(); !pasted && (strings.Contains(s, "# ") || strings.Contains(s, "% ")) {
 			pasted = true
 			go func() { _, _ = in.Write([]byte(text + "exit\n")) }()
 		}
