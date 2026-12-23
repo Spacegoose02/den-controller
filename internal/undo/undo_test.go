@@ -30,7 +30,7 @@ type answer struct {
 
 // newFirewall has stand-ins for the parts of OPNsense that the helper calls.
 func newFirewall(t *testing.T) *firewall {
-	for _, tool := range []string{"sh", "php", "setsid"} {
+	for _, tool := range []string{"sh", "php", "setsid", "flock"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skip("needs " + tool)
 		}
@@ -66,7 +66,7 @@ func (f *firewall) run(args ...string) answer {
 	f.t.Helper()
 	c := exec.Command("sh", append([]string{filepath.Join(f.dir, "undo.sh")}, args...)...)
 	c.Env = append(os.Environ(), "PATH="+f.dir+":"+os.Getenv("PATH"), "DEN_UNDO_DIR="+f.dir+"/state",
-		"DEN_UNDO_CONFIG="+f.dir+"/config.xml", "DEN_UNDO_RELOAD="+f.dir+"/reload", "DEN_UNDO_REBOOT="+f.dir+"/reboot")
+		"DEN_UNDO_CONFIG="+f.dir+"/config.xml", "DEN_UNDO_RELOAD="+f.dir+"/reload", "DEN_UNDO_REBOOT="+f.dir+"/reboot", "DEN_UNDO_BOOTING="+f.dir+"/booting")
 	out, err := c.Output()
 	if err != nil {
 		f.t.Fatalf("%v: %v", args, err)
@@ -227,6 +227,25 @@ func TestBroken(t *testing.T) {
 			t.Errorf("start %q: %+v", s, a)
 		}
 	}
+}
+
+func TestStarting(t *testing.T) {
+	f := newFirewall(t)
+	lock := filepath.Join(f.dir, "booting")
+	f.write("booting", "")
+	c := exec.Command("flock", "-n", lock, "sh", "-c", "echo locked; read _")
+	in, _ := c.StdinPipe()
+	out, _ := c.StdoutPipe()
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = out.Read(make([]byte, 7))
+	if a := f.run("start", "30"); a.Status != "failed" || !strings.Contains(a.Message, "starting up") {
+		t.Errorf("a change during startup: %+v", a)
+	}
+	_ = in.Close()
+	_ = c.Wait()
+	f.run("keep", f.start("30")) // the file stays there, only the lock goes
 }
 
 func TestCommands(t *testing.T) {

@@ -97,6 +97,7 @@ def prepare():
     subprocess.run(["ssh", *SSH, "root@" + FW, "reboot"], capture_output=True, timeout=60)
     until(lambda: not reachable(), 60)
     until(lambda: reachable() and up_ssh(), 300)
+    until(lambda: not booting(), 300)
     print(fw("ifconfig vtnet1 | grep inet; pfctl -sn | head -5; cat /root/.ssh/authorized_keys | wc -l", check=False).strip())
     outside()
     until(online, 60)
@@ -185,7 +186,7 @@ def test_own_access():
     before = settings()
     start()
     rule("lab: own access", destination_net="(self)")
-    assert until(lambda: not reachable(), 15) is not None, "the rule didn't cut us off, so this proves nothing"
+    cuts(lambda: not reachable())
     t = until(reachable, 120)
     assert t is not None, "still cut off after 2 minutes"
     assert until(lambda: ended("expired"), 90) is not None, api("denundo/service/status")
@@ -198,7 +199,7 @@ def test_everyone():
     assert online(), "the inside had no connection to begin with"
     start()
     rule("lab: everyone")
-    assert until(lambda: not online(), 15) is not None, "the rule didn't cut anybody off, so this proves nothing"
+    cuts(lambda: not online())
     t = until(online, 120)
     assert t is not None, "still offline after 2 minutes"
     assert until(lambda: ended("expired"), 90) is not None, api("denundo/service/status")
@@ -262,6 +263,27 @@ def test_rights():
     assert api("denundo/service/start/30", {}, user="denread") == 403, "the read-only key can start a change"
 
 
+def booting():
+    """OPNsense's own commands do nothing while it starts up, and still report success."""
+    return "yes" in fw("flock -n -s /var/run/booting true || echo yes", check=False)
+
+
+def evidence():
+    """Says why a rule did nothing, before the next restart wipes the logs."""
+    name = f"/root/undo-evidence-{time.time():.0f}.txt"
+    with open(name, "w") as f:
+        f.write(fw("""date; sysctl kern.boottime; flock -n -s /var/run/booting true || echo BOOTING; ps axww | grep -E 'rc[.]|configd|flock'
+echo '--- loaded'; pfctl -sr; echo '--- written'; ls -l /tmp/rules*; cat /tmp/rules.error; grep -n 'lab:' /tmp/rules.debug /conf/config.xml
+echo '--- states'; pfctl -ss | head -40; echo '--- logs'; tail -n 80 /var/log/configd/latest.log /var/log/system/latest.log /var/log/filter/latest.log""", check=False))
+    return name
+
+
+def cuts(gone):
+    """Waits until the rule works. Without that a test proves nothing."""
+    if until(gone, 15) is None:
+        raise AssertionError(f"the rule didn't cut anything off, so this proves nothing: see {evidence()}")
+
+
 def crash():
     """Restarts without saving anything first, which is as close to pulling the plug as the firewall can get by itself."""
     boot = fw("sysctl -n kern.boottime")
@@ -271,6 +293,12 @@ def crash():
         pass
     t = until(lambda: up_ssh() and reachable(), 300)
     assert t is not None, "it didn't come back"
+    if booting():
+        a = api("denundo/service/start/30", {})
+        assert not booting() or isinstance(a, dict) and "starting up" in a.get("message", ""), f"a change could start during startup: {a}"
+        if isinstance(a, dict) and a["status"] == "started":  # startup ended just then
+            api(f"denundo/service/keep/{a['id']}", {})
+    assert until(lambda: not booting(), 300) is not None, "it never finished starting up"
     assert fw("sysctl -n kern.boottime") != boot, "it didn't restart"
     return t
 

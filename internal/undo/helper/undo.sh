@@ -12,6 +12,7 @@ DIR=${DEN_UNDO_DIR:-/conf/den-undo}
 CONFIG=${DEN_UNDO_CONFIG:-/conf/config.xml}
 RELOAD=${DEN_UNDO_RELOAD:-/usr/local/etc/rc.reload_all}
 REBOOT=${DEN_UNDO_REBOOT:-/usr/local/etc/rc.reboot}
+BOOTING=${DEN_UNDO_BOOTING:-/var/run/booting}
 HERE=$(cd "$(dirname "$0")" && pwd)
 SAVED=$DIR/config.xml
 OPEN=$DIR/open     # the id of the change that is open; its presence means "take it back"
@@ -33,6 +34,10 @@ store() { printf '%s\n' "$2" > "$1.new" && flush "$1.new" && mv -f "$1.new" "$1"
 # An empty "open" means that none is open, even if its removal gets lost.
 finish() { store "$LAST" "$1 $2 $(date +%s)"; store "$OPEN" ""; rm -f "$OPEN" "$LEFT" "$PID"; }
 
+# booting tells whether the firewall is still starting up. OPNsense holds a lock
+# on this file until then, and its commands do nothing while they report success.
+booting() { [ -e "$BOOTING" ] && ! flock -n -s "$BOOTING" true; }
+
 # take is atomic, so that keep and the timer can't both win.
 take() { mkdir "$DIR/closing" 2>/dev/null; }
 
@@ -46,6 +51,10 @@ restore() { # id result
 		return 1
 	fi
 	log "Taking back change $1"
+	for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+		booting || break
+		sleep 5
+	done
 	# OPNsense's own way keeps its history and tells its services. A plain copy
 	# is for settings so broken that OPNsense can't load them.
 	php "$HERE/restore.php" "$SAVED" >/dev/null 2>&1 || cp "$SAVED" "$CONFIG"
@@ -70,6 +79,7 @@ start)
 	[ "$2" -ge 30 ] && [ "$2" -le 600 ] || fail "The time must be 30 to 600 seconds"
 	mkdir "$DIR/starting" 2>/dev/null || fail "Another change is just starting"
 	trap 'rmdir "$DIR/starting"' EXIT
+	! booting || fail "The firewall is still starting up, so try again in a minute"
 	[ -z "$(cat "$OPEN" 2>/dev/null)" ] || fail "Another change is still open"
 	valid "$CONFIG" || fail "The firewall's settings can't be read"
 	rm -rf "$DIR/closing"
