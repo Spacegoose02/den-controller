@@ -293,3 +293,35 @@ func TestProxmoxDisks(t *testing.T) {
 		}
 	}
 }
+
+// The cluster's list has a node's load only when the token may see it there.
+func TestProxmoxLoad(t *testing.T) {
+	refuse := true
+	c := client(t, func(w http.ResponseWriter, r *http.Request) {
+		switch p := strings.TrimPrefix(r.URL.Path, "/api2/json"); {
+		case p == "/version":
+			_, _ = io.WriteString(w, `{"data":{"version":"9.1"}}`)
+		case p == "/cluster/resources":
+			_, _ = io.WriteString(w, `{"data":[{"type":"node","node":"pve1","status":"online"},{"type":"node","node":"pve2","status":"online","cpu":0,"mem":0,"maxmem":0},
+				{"type":"node","node":"pve3","status":"online","cpu":0,"mem":1,"maxmem":4}]}`)
+		case strings.HasSuffix(p, "/status") && !refuse:
+			_, _ = io.WriteString(w, `{"data":{"cpu":0.25,"memory":{"used":3,"total":4},"uptime":7}}`)
+		case strings.HasSuffix(p, "/status"):
+			w.WriteHeader(403)
+		default:
+			_, _ = io.WriteString(w, `{"data":[]}`)
+		}
+	})
+	c.Secret = func(n string) (string, error) { return map[string]string{"tokenId": "den@pve!x", "token": "s"}[n], nil }
+	s, err := Proxmox.Fetch(context.Background(), c)
+	if err != nil || s.Nodes[0].CPU != -1 || s.Nodes[1].CPU != -1 || s.Nodes[2].CPU != 0 || s.Nodes[2].Memory != 25 {
+		t.Fatalf("%v %+v", err, s)
+	}
+	if n := strings.Join(s.Notes, " "); !strings.Contains(n, "CPU and memory of pve1, pve2. The token needs Sys.Audit") {
+		t.Error(n)
+	}
+	refuse = false
+	if s, err = Proxmox.Fetch(context.Background(), c); err != nil || s.Nodes[0].CPU != 25 || s.Nodes[1].Memory != 75 || s.Nodes[0].Uptime != 7 {
+		t.Fatalf("%v %+v", err, s)
+	}
+}
