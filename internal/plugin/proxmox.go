@@ -40,6 +40,7 @@ var Proxmox = Kind{
 		Check: proxmoxCheck,
 		Act:   proxmoxAct,
 	},
+	Server:   true,
 	ReadOnly: proxmoxReadOnly,
 	Fetch:    proxmoxFetch,
 	Disks:    proxmoxDisks,
