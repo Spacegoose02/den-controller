@@ -71,9 +71,12 @@ server.stderr.on('data', d => { log += d })
 
 let b
 try {
-  adb('root')
-  await pause(3000)
-  adb('wait-for-device')
+  // Right after it starts, the emulator still drops connections, and switching to root drops one too.
+  await until('root on the emulator', async () => {
+    if (sh('id -u').trim() === '0') return true
+    adb('root')
+    await pause(2000)
+  })
   adb('reverse', 'tcp:8430', 'tcp:8430')
   sh('settings put secure show_ime_with_hard_keyboard 0')
   sh(`echo "chrome --no-first-run --disable-fre --no-default-browser-check" > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line`)
@@ -188,7 +191,7 @@ try {
   const all = adb('logcat', '-d')
   writeFileSync(join(shots, 'logcat.txt'), all)
   console.log('in front:', sh('dumpsys activity activities | grep -m3 ResumedActivity'))
-  console.log('on screen:', words())
+  try { console.log('on screen:', words()) } catch { /* nothing to read */ }
   console.log(all.split('\n').filter(l => /AndroidRuntime|TWALauncher|TwaLauncher|OriginVerif|AssetLink|spacegoose02|CertPath|cr_(CustomTab|Trusted)/.test(l)).slice(-60).join('\n'))
   writeFileSync(join(shots, 'controller.txt'), log.replace(/setup code: \S+/, 'setup code: (hidden)'))
   throw e
