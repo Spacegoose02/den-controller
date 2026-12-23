@@ -111,7 +111,14 @@ func TestControls(t *testing.T) {
 	unlock := map[string]string{"passphrase": "a vault passphrase"}
 	r.want(200, "POST", "/api/vault/unlock", unlock)
 	r.want(422, "PUT", at+"/control", cred("root@pam!x", "root-secret")) // too powerful
-	r.want(422, "PUT", at+"/control", cred("den@pve!c", "look-secret"))  // too weak
+	// The right credential in the wrong place is told where it belongs.
+	for id, want := range map[[2]string]bool{{"den@pve!power", "power-secret"}: true, {"root@pam!x", "root-secret"}: false} {
+		out := r.want(422, "PUT", at, map[string]any{"name": "Lab", "url": ts.URL, "allowHttp": true, "secrets": map[string]string{"tokenId": id[0], "token": id[1]}})
+		if got := strings.Contains(fmt.Sprint(out), "right credential for Controls"); got != want {
+			t.Errorf("%s: %v", id[0], out)
+		}
+	}
+	r.want(422, "PUT", at+"/control", cred("den@pve!c", "look-secret")) // too weak
 	r.want(200, "PUT", at+"/control", cred("den@pve!power", "power-secret"))
 	if r.want(200, "GET", at, nil)["control"] != true {
 		t.Error("controls aren't on")

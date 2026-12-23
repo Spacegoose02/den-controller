@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -281,6 +282,8 @@ func (m *Manager) check(ctx context.Context, in *Input) (k plugin.Kind, verified
 	case err == nil:
 		verified = true
 	case errors.Is(err, plugin.ErrUnverified) && in.AcceptUnverified:
+	case errors.Is(err, plugin.ErrTooPowerful) && forControls(ctx, k, c):
+		return k, false, InputError{errControls}
 	default:
 		return k, false, InputError{err}
 	}
@@ -288,6 +291,15 @@ func (m *Manager) check(ctx context.Context, in *Input) (k plugin.Kind, verified
 		return k, false, InputError{err}
 	}
 	return k, verified, nil
+}
+
+var errControls = errors.New("this is the right credential for Controls, but this page needs the read-only one")
+
+// forControls reports whether a credential that isn't read-only would have
+// been accepted under Controls, so that a mix-up isn't called a bad credential.
+func forControls(ctx context.Context, k plugin.Kind, c *plugin.Client) bool {
+	same := func(a, b plugin.Field) bool { return a.Name == b.Name }
+	return k.Control != nil && k.Control.Check != nil && slices.EqualFunc(k.Fields, k.Control.Fields, same) && k.Control.Check(ctx, c) == nil
 }
 
 // Save adds a system, or replaces the one with this id. Its credential is
