@@ -106,6 +106,7 @@ type Snapshot struct {
 	Nodes   []Node  `json:"nodes"`
 	Guests  []Guest `json:"guests"`
 	Stores  []Store `json:"stores"`
+	UPS     []UPS   `json:"ups"`
 	Issues  []Issue `json:"issues"`
 }
 
