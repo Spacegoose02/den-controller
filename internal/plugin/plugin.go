@@ -40,6 +40,8 @@ type Kind struct {
 	// Updates lists what has a newer version. With now set, the system checks
 	// again first, if a read-only credential can ask for that.
 	Updates func(ctx context.Context, c *Client, now bool) (*Updates, error) `json:"-"`
+	// Logs is nil for systems whose logs can't be read.
+	Logs *Logs `json:"-"`
 	// Fetch reads the current state.
 	Fetch func(context.Context, *Client) (*Snapshot, error) `json:"-"`
 }

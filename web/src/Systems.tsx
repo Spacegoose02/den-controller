@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { api, ApiError, type Cert, type Guest, type Kind, type Node, type Store, type System, type UPS } from './api'
 import { Controls, CredentialFields, GuestActions, JobError, JobTag } from './Controls'
 import { sections } from './extend'
+import { LogLink } from './LogLink'
 import { ago, Button, bytes, Card, Dialog, Field, Meter, Note, StateTag, Tag, uptime, useAction, when } from './ui'
 
 export function Systems({ path }: { path: string[] }) {
@@ -132,6 +133,7 @@ function Detail({ s, reload }: { s: System; reload: () => Promise<void> }) {
           <p>{s.kindName}{d?.version && ' ' + d.version} at {s.url}</p>
         </div>
         <div className="row">
+          <LogLink s={s} />
           <Button icon="sync" disabled={busy} onClick={() => run(async () => { await api('POST', `/systems/${s.id}/refresh`); await new Promise(r => setTimeout(r, 2000)); await reload() })}>Check now</Button>
           <a className="btn" href={'#//edit/' + s.id}>Change</a>
           <Button look="danger" onClick={() => setGone(true)}>Remove</Button>
@@ -168,13 +170,13 @@ function Detail({ s, reload }: { s: System; reload: () => Promise<void> }) {
           return g.length > 0 && (
             <Card key={k} title={title} side={count(g)} className="flush">
               <table>
-                <thead><tr><th>Name</th>{many && <th>Node</th>}<th>State</th><th className="hide">Details</th>{s.control && <th className="r">Actions</th>}</tr></thead>
+                <thead><tr><th>Name</th>{many && <th>Node</th>}<th>State</th><th className="hide">Details</th>{(s.control || s.logs?.includes(k)) && <th className="r">Actions</th>}</tr></thead>
                 <tbody>{g.map(x => (
                   <Fragment key={x.id}>
                     <tr>
                       <td><b>{x.name}</b>{x.update && <> <Tag tone="info">Update available</Tag></>}</td>
                       {many && <td>{x.node}</td>}<td><JobTag s={s} g={x}>{guestTag(x)}</JobTag></td><td className="hide m">{x.detail}</td>
-                      {s.control && <td className="r"><GuestActions s={s} g={x} reload={reload} /></td>}
+                      {(s.control || s.logs?.includes(k)) && <td><div className="acts"><LogLink s={s} g={x} />{s.control && <GuestActions s={s} g={x} reload={reload} />}</div></td>}
                     </tr>
                     <JobError s={s} g={x} />
                   </Fragment>

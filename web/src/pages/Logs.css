@@ -1,0 +1,17 @@
+.logs-pick { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); align-items: end; }
+.logs-pick select {
+  width: 100%; min-height: 44px; padding: 8px 12px; font: inherit; font-size: max(16px, 1rem); color: var(--text); background-color: var(--surface-2);
+  border: var(--border-width) var(--border-style) var(--border); border-radius: var(--radius-sm);
+}
+.logs-pick option, .logs-pick optgroup { color: var(--text); background-color: var(--surface-2); }
+.logs-lines {
+  max-height: max(300px, 65dvh); overflow: auto; overscroll-behavior: contain; padding: 10px 0; font-family: var(--font-mono); font-size: .9em; line-height: 1.5;
+  color: var(--text); background: var(--surface-2); border-block: 1px solid var(--border);
+}
+.logs-lines p { padding: 1px 16px; white-space: pre-wrap; overflow-wrap: anywhere; border-left: 4px solid transparent; }
+.logs-lines p.err { border-left-color: var(--danger); } .logs-lines p.warn { border-left-color: var(--warn); }
+.logs-lines time { color: var(--text-muted); margin-right: 1ch; }
+.logs-lines .st { gap: 4px; margin-right: 1ch; font-weight: 700; vertical-align: bottom; } .logs-lines .st svg { align-self: center; }
+.logs-lines mark { color: var(--on-accent); background: var(--accent); }
+.logs-busy { opacity: .6; }
+@media (max-width: 760px) { .logs-pick { grid-template-columns: 1fr 1fr; } .logs-lines p { padding: 2px 10px; } }
