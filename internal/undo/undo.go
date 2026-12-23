@@ -6,8 +6,10 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	"embed"
 	"encoding/base64"
+	"fmt"
 	"strings"
 )
 
@@ -19,14 +21,20 @@ var helper embed.FS
 // both sh and csh, which is root's shell there.
 func Commands() string {
 	var b strings.Builder
-	text := base64.StdEncoding.EncodeToString(archive())
+	packed := archive()
+	text := base64.StdEncoding.EncodeToString(packed)
 	b.WriteString("openssl base64 -d > /root/den-undo.tgz << END\n")
 	for len(text) > 0 {
 		n := min(64, len(text))
 		b.WriteString(text[:n] + "\n")
 		text = text[n:]
 	}
-	b.WriteString("END\nmkdir -p /root/den-undo && tar -xzf /root/den-undo.tgz -C /root/den-undo && sh /root/den-undo/install.sh; rm -r /root/den-undo /root/den-undo.tgz\n")
+	// A terminal can drop part of a long paste, so check that all of it came.
+	fmt.Fprintf(&b, `END
+openssl dgst -sha256 /root/den-undo.tgz | grep -q %x || echo "Part of the text got lost." > /root/den-undo.tgz
+mkdir -p /root/den-undo && tar -xzf /root/den-undo.tgz -C /root/den-undo && sh /root/den-undo/install.sh || echo "The helper was NOT installed. Paste the commands again."
+rm -rf /root/den-undo /root/den-undo.tgz
+`, sha256.Sum256(packed))
 	return b.String()
 }
 

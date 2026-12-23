@@ -46,12 +46,13 @@ func TestOPNsenseLab(t *testing.T) {
 		}
 	}
 
-	// The commands from the page, typed into root's own shell.
-	ssh := exec.CommandContext(ctx, "ssh", "-tt", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", "root@192.168.1.1", "/bin/csh")
-	ssh.Stdin = strings.NewReader(undo.Commands() + "exit\n")
-	out, err := ssh.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), `"ready":true`) {
-		t.Fatalf("the commands: %v\n%s", err, out)
+	// The commands from the page, pasted at once at the prompt of root's own
+	// shell. More than once, because a terminal can drop part of a paste.
+	for range 5 {
+		out, err := paste(ctx, undo.Commands())
+		if err != nil || !strings.Contains(out, `"ready":true`) {
+			t.Fatalf("the commands: %v\n%s", err, out[max(0, len(out)-1500):])
+		}
 	}
 
 	// The rights.
@@ -178,4 +179,37 @@ func TestOPNsenseLab(t *testing.T) {
 		t.Errorf("a bad address: %v", err)
 	}
 	ended("kept")
+}
+
+// paste types text into root's shell on the test firewall and returns what the
+// terminal showed.
+func paste(ctx context.Context, text string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	ssh := exec.CommandContext(ctx, "ssh", "-tt", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", "root@192.168.1.1", "/bin/csh")
+	in, err := ssh.StdinPipe()
+	if err != nil {
+		return "", err
+	}
+	out, err := ssh.StdoutPipe()
+	if err != nil {
+		return "", err
+	}
+	if err := ssh.Start(); err != nil {
+		return "", err
+	}
+	var all strings.Builder
+	pasted := false
+	b := make([]byte, 4096)
+	for {
+		n, err := out.Read(b)
+		all.Write(b[:n])
+		if s := strings.TrimRight(all.String(), " "); !pasted && (strings.HasSuffix(s, "#") || strings.HasSuffix(s, "%")) {
+			pasted = true
+			go func() { _, _ = in.Write([]byte(text + "exit\n")) }()
+		}
+		if err != nil {
+			return all.String(), ssh.Wait()
+		}
+	}
 }

@@ -24,7 +24,7 @@ func init() {
 var opnChanges = Control{
 	Does: "add and remove addresses in the firewall's lists",
 	Setup: []string{
-		"Sign in to OPNsense as root, over SSH or at its console, and choose 8 for a shell. Paste the commands below. They put a small helper on the firewall that takes back a change when nobody keeps it in time.",
+		"Sign in to OPNsense as root, over SSH or at its console, and choose 8 for a shell. Paste the commands below. They put a small helper on the firewall that takes back a change when nobody keeps it in time. The last lines say whether it worked. If nothing happens, press Ctrl+C and paste them again.",
 		"In OPNsense, open System → Access → Users and add a second user such as den-control, with a scrambled password. Don't put it in the admins group, and leave the read-only user as it is.",
 		"Under Privileges, choose only these two: Den Controller: Undo, and Firewall: Alias: Edit. Save.",
 		"Press the ticket icon next to the user to create an API key, and enter it here.",

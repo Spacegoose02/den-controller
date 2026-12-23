@@ -258,7 +258,15 @@ func TestCommands(t *testing.T) {
 	// Unpack them the way the firewall does, without installing anything.
 	root := t.TempDir()
 	text = strings.NewReplacer("&& sh /root/den-undo/install.sh", "&& cp -r "+root+"/den-undo "+root+"/out", "/root", root).Replace(text)
-	if out, err := exec.Command("sh", "-c", text).CombinedOutput(); err != nil {
+	lines := strings.Split(text, "\n")
+	damaged := strings.Join(append(lines[:20:20], lines[21:]...), "\n")
+	if out, err := exec.Command("sh", "-c", damaged).CombinedOutput(); err != nil || !strings.Contains(string(out), "NOT installed") {
+		t.Errorf("a paste with a line missing: %v %s", err, out)
+	}
+	if _, err := os.Stat(root + "/out"); err == nil {
+		t.Fatal("a damaged paste was installed")
+	}
+	if out, err := exec.Command("sh", "-c", text).CombinedOutput(); err != nil || strings.Contains(string(out), "NOT") {
 		t.Fatalf("%v: %s", err, out)
 	}
 	for _, name := range []string{"undo.sh", "install.sh", "restore.php", "actions_denundo.conf", "ServiceController.php", "ACL.xml", "01-den-undo"} {
