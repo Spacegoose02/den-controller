@@ -100,7 +100,15 @@ Google can reach.
 
 ## Updates
 
-The Updates page lists what has a newer version. It looks every hour with the read-only credentials. Each system reports what it knows, and the page says what a system couldn't tell:
+The Updates page lists what has a newer version. It looks every hour with the read-only credentials. Updates come in
+four groups, and nothing installs across groups:
+
+- **Security:** packages that a server marks as security fixes. Only Procyon servers mark them.
+- **System:** operating systems, firmware and the other server packages.
+- **Docker:** containers and apps. You choose which ones to update.
+- **Plugins:** add-ons for Unraid, Procyon and other systems.
+
+Each system reports what it knows, and the page says what a system couldn't tell:
 
 | System | What it shows | Good to know |
 |---|---|---|
