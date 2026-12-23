@@ -23,6 +23,7 @@ var Unraid = Kind{
 	},
 	Fields: []Field{{Name: "key", Label: "API key", Secret: true}},
 	Control: &Control{
+		Does: "start, stop, restart and update things",
 		Setup: []string{
 			"In Unraid, open Settings → Management Access → API Keys and create a second key.",
 			"Give it the Viewer role. Under permissions, add only Update for Docker and for VMs.",

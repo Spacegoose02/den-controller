@@ -27,6 +27,7 @@ var Procyon = Kind{
 	},
 	Fields: []Field{{Name: "token", Label: "Access token", Help: "Starts with procyon_", Secret: true}},
 	Control: &Control{
+		Does: "start, stop, restart and update things",
 		Setup: []string{
 			"In Procyon, open Settings → AI agents.",
 			"Create a second token with the access \"Start, stop and update\". Choose \"Start and stop\" if you don't want to install updates from here.",

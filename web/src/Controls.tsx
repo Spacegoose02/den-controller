@@ -69,14 +69,15 @@ export function Controls({ s, reload }: { s: System; reload: () => Promise<void>
   useEffect(() => { void run(async () => setKind((await api<Kind[]>('GET', '/kinds')).find(k => k.id === s.kind))) }, [s.kind]) // eslint-disable-line
   const c = kind?.control
   if (!c) return error ? <Note tone="bad">{error}</Note> : null
+  if (!c.does && !s.status.data?.guests?.length) return null
   const close = () => { setOpen(false); setSecrets({}); clear() }
   const save = async () => { await api('PUT', `/systems/${s.id}/control`, { secrets }); await reload(); close() }
   return (
     <Card title="Controls" side={s.control ? <Tag tone="ok">On</Tag> : 'Off'}>
       {!open && <>
         <p>{s.control
-          ? 'You can start, stop and restart things here, and install the updates that this system allows. Each one is written to the activity log.'
-          : `Start, stop, restart and update what runs on ${s.name}. This needs a second credential, kept apart from the read-only one and locked with your vault passphrase.`}</p>
+          ? `You can ${c.does ?? 'start, stop and restart things'} here. Each one is written to the activity log.`
+          : `${c.does ? c.does[0].toUpperCase() + c.does.slice(1) : 'Start, stop and restart what runs'} on ${s.name}. This needs a second credential, kept apart from the read-only one and locked with your vault passphrase.`}</p>
         {error && <Note tone="bad">{error}</Note>}
         <div className="row">
           <Button look={s.control ? undefined : 'main'} onClick={() => { clear(); setOpen(true) }}>{s.control ? 'Replace credential' : 'Turn on controls'}</Button>
