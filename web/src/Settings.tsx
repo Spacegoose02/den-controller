@@ -23,7 +23,7 @@ export function Settings({ st, showCodes }: { st: Status; showCodes: (c: string[
   if (!me) return error ? <Note tone="bad">{error}</Note> : <p className="onbg">Loading…</p>
   return (
     <>
-      <div className="head"><div><h1>Settings</h1><p>Signed in as {me.name}. Version {st.version.slice(0, 7)}.</p></div></div>
+      <div className="head"><div><h1>Settings</h1><p>Signed in as {me.name}. Version {st.version?.slice(0, 7)}.</p></div></div>
       {error && <Note tone="bad">{error}</Note>}
       <div className="grid two">
         <Card title="Passkeys">
