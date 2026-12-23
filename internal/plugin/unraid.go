@@ -12,6 +12,8 @@ import (
 	"time"
 )
 
+func init() { Register(Unraid) }
+
 var Unraid = Kind{
 	ID: "unraid", Name: "Unraid", Example: "https://192.168.1.10",
 	Setup: []string{

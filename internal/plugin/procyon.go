@@ -16,6 +16,8 @@ import (
 
 // Procyon is reached through its endpoint for AI agents, the only one that
 // takes access tokens today.
+func init() { Register(Procyon) }
+
 var Procyon = Kind{
 	ID: "procyon", Name: "Procyon", Example: "https://192.168.1.30",
 	Setup: []string{
