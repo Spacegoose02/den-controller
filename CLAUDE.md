@@ -12,6 +12,11 @@
 - A plugin's `Updates` only looks. When a system can't tell something, add a note, so an empty list never passes for "up
   to date". Update IDs match guest IDs. Installing goes through `Control.Install`, for the kinds in `Installs`. Only add
   a kind there if the control credential is enough for it, and check that the update really happened.
+- Report a problem with `Snapshot.Report` and what it is about, so that the owner can choose whether it reaches the phone.
+  Put names in as strings and readings as numbers: the names make the issue's key, which must stay the same while the
+  numbers change. Say what a system can't tell in `Notes`. Slow reads, or ones that wake disks, go in a plugin's `Disks`.
+- `s.Health.Event` sends a one-time alert to the phone, and `s.Health.Mute` keeps a system quiet while it is down on
+  purpose. Read `s.Health` when a request or check runs, not in `feature`.
 - DNS servers: a plugin adds itself to `dnsKinds`. Changes go through `DNSChange.Prepare`, which protects the
   controller's own name, and `internal/dns`, which reads back and offers undo. Never add upstream servers or DHCP there.
 - AdGuard Home's control credential is its full login, because it has no other. The owner approved this exception for
@@ -24,6 +29,9 @@
   before the key is used.
 - A shutdown halts at the first failed step, except in a power cut. A UPS reading that is old or unclear never causes
   one. Set `Server: true` on a kind of system only if a shutdown should include it by default.
+- The assistant (`internal/assistant`) never changes a system. Its tools read what the controller knows and leave out
+  addresses and credentials, or suggest an action that the owner approves. Text from systems can mislead an AI, so don't add a
+  tool that acts, and don't render its answers as HTML or links.
 - SSH goes through `internal/sshx`, which needs a host key that the owner accepted. Never skip that check. Saved logins and
   terminals are in `internal/connections`. A stored credential is sealed together with its server, port, user and host
   key, so it can't be sent anywhere else. SMB must stay signed and read-only.
@@ -51,6 +59,7 @@ Several people add features at once, so each one goes in its own files. `init` f
 - **A page:** `web/src/pages/Name.tsx` exporting `page`. **A card on a system's page:** `web/src/system/Name.tsx`
   exporting `section`. **A card in Settings:** `web/src/settings/Name.tsx` exporting `setting`. Types and order numbers
   are in `web/src/extend.ts`. Phones show the first four pages, and the rest under More.
+- **A tool for the AI chat and MCP:** `s.AI.Add(assistant.Tool{…})` inside a `feature`. The rules are on `assistant.Tool`.
 - **Styles:** a CSS file next to the component, imported by it, with class names that start with the feature's name.
 - A power that the system's control credential doesn't need gets a credential of its own in the "locked" group, so that
   no single credential can do everything.

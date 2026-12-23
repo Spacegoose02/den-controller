@@ -134,8 +134,11 @@ func unraid(t *testing.T, answers map[string]string) *Client {
 
 func TestUnraid(t *testing.T) {
 	s, err := Unraid.Fetch(context.Background(), unraid(t, map[string]string{
-		"info":    `{"info":{"os":{"hostname":"tower","uptime":"2026-01-01T00:00:00Z"},"versions":{"core":{"unraid":"7.3.1"}}}}`,
-		"metrics": `{"metrics":{"cpu":{"percentTotal":34.2},"memory":{"percentTotal":58}}}`,
+		"info": `{"info":{"os":{"hostname":"tower","uptime":"2026-01-01T00:00:00Z"},"versions":{"core":{"unraid":"7.3.1","api":"4.37.16+ab12"}}}}`,
+		"metrics": `{"metrics":{"cpu":{"percentTotal":34.2},"memory":{"percentTotal":58},"temperature":{"sensors":[
+			{"name":"k10temp-pci-00c3 Tctl","type":"CUSTOM","current":{"value":87.6,"unit":"CELSIUS"}},{"name":"nct6798 AUXTIN","type":"CUSTOM","current":{"value":127,"unit":"CELSIUS"}}]}}}`,
+		"notifications": `{"notifications":{"list":[{"title":"Unraid Disk 1 SMART health [197]","subject":"Warning [TOWER] - current pending sector is 2","description":"X (sdb)"},
+			{"title":"Docker update","subject":"Notice","description":""}]}}`,
 		"array": `{"array":{"state":"STARTED","capacity":{"kilobytes":{"used":"92","total":"100"}},"parityCheckStatus":{"running":true,"progress":40},
 			"parities":[{"name":"parity2","status":"DISK_NP"}],
 			"disks":[{"name":"disk1","status":"DISK_OK","temp":47,"warning":45,"critical":55,"numErrors":"0","fsSize":10,"fsUsed":"5","isSpinning":true},
@@ -151,6 +154,9 @@ func TestUnraid(t *testing.T) {
 	}
 	if s.Summary != "Array started, parity check 40%, 1 of 2 containers running, 1 with a problem" {
 		t.Errorf("summary %q", s.Summary)
+	}
+	if s.Nodes[0].Temp != 88 || !has(s, "warn", "processor is at 88") || !has(s, "bad", "Disk 1 SMART health [197]: current pending sector is 2") || has(s, "bad", "Notice") {
+		t.Errorf("temp %d, issues %+v", s.Nodes[0].Temp, s.Issues)
 	}
 	if len(s.UPS) != 1 || s.UPS[0].State != UPSOnline || s.UPS[0].Runtime != 2400 || s.UPS[0].Load != 18 || !has(s, "warn", "new battery") {
 		t.Errorf("ups %+v, issues %+v", s.UPS, s.Issues)
@@ -232,6 +238,58 @@ func TestUnraidUPSWords(t *testing.T) {
 	} {
 		if got := upsState(unraidUPS(status), 80); got != want {
 			t.Errorf("%q: got %s, want %s", status, got, want)
+		}
+	}
+}
+
+func TestIssueKeys(t *testing.T) {
+	var a, b Snapshot
+	a.Hot("Disk sda", 51, 50, 60)
+	b.Hot("Disk sda", 63, 50, 60)
+	b.Hot("Disk sdb", 63, 50, 60)
+	if a.Issues[0].Key != b.Issues[0].Key || b.Issues[0].Key == b.Issues[1].Key {
+		t.Errorf("%+v %+v", a.Issues, b.Issues)
+	}
+	if a.Issues[0].Level != "warn" || b.Issues[0].Level != "bad" || a.Hot("Disk sda", 49, 50, 60) != "" {
+		t.Error("wrong levels")
+	}
+}
+
+func TestAPIAtLeast(t *testing.T) {
+	for v, want := range map[string]bool{"4.37.6": true, "4.37.16+a1b2": true, "4.38.0": true, "5.0.0": true, "4.37.5": false, "4.9.9": false, "": false, "4.37": false, "x": false} {
+		if apiAtLeast(v, 4, 37, 6) != want {
+			t.Errorf("%q", v)
+		}
+	}
+}
+
+func TestProxmoxDisks(t *testing.T) {
+	answers := map[string]string{
+		"/version":              `{"version":"9.1"}`,
+		"/cluster/resources":    `[{"type":"node","node":"pve1","status":"online","cpu":0.1,"mem":1,"maxmem":4},{"type":"node","node":"pve2","status":"offline"}]`,
+		"/nodes/pve1/disks/zfs": `[{"name":"rpool","health":"DEGRADED","size":100,"alloc":40}]`,
+		"/nodes/pve1/disks/list": `[{"devpath":"/dev/sda","model":"X","health":"PASSED","wearout":93},{"devpath":"/dev/sdb","health":"FAILED!","wearout":"N/A"},
+			{"devpath":"/dev/nvme0n1","health":"PASSED","wearout":4},{"devpath":"/dev/sdc","health":"UNKNOWN","wearout":"N/A"}]`,
+	}
+	c := client(t, func(w http.ResponseWriter, r *http.Request) {
+		if a, ok := answers[strings.TrimPrefix(r.URL.Path, "/api2/json")]; ok {
+			_, _ = io.WriteString(w, `{"data":`+a+`}`)
+			return
+		}
+		w.WriteHeader(500)
+	})
+	c.Secret = func(n string) (string, error) { return map[string]string{"tokenId": "den@pve!x", "token": "s"}[n], nil }
+	s, err := Proxmox.Fetch(context.Background(), c)
+	if err != nil || !has(s, "bad", "rpool on pve1 is degraded") || !has(s, "bad", "pve2 is offline") {
+		t.Fatalf("%v %+v", err, s)
+	}
+	d, err := Proxmox.Disks(context.Background(), c, s)
+	if err != nil || len(d.Stores) != 4 || len(d.Issues) != 2 || !has(d, "bad", "sdb on pve1 is failing") || !has(d, "warn", "nvme0n1 on pve1 has 4%") {
+		t.Fatalf("%v %+v", err, d)
+	}
+	for i, want := range []string{"ok", "bad", "warn", "idle"} {
+		if d.Stores[i].State != want {
+			t.Errorf("%s: %s", d.Stores[i].Name, d.Stores[i].State)
 		}
 	}
 }

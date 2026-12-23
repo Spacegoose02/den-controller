@@ -60,20 +60,20 @@ func (s *Snapshot) addUPS(u UPS, words []string) {
 	}
 	switch u.State {
 	case UPSBattery:
-		s.Bad("Running on UPS battery%s", left)
+		s.Report(AboutUPS, "bad", "Running on UPS battery%s", left)
 	case UPSLow:
-		s.Bad("The UPS battery is nearly empty%s", left)
+		s.Report(AboutUPS, "bad", "The UPS battery is nearly empty%s", left)
 	case UPSOff:
-		s.Warn("UPS %s is switched off", u.Name)
+		s.Report(AboutUPS, "warn", "UPS %s is switched off", u.Name)
 	case UPSUnknown:
-		s.Warn("UPS %s doesn't say whether the power is on", u.Name)
+		s.Report(AboutUPS, "warn", "UPS %s doesn't say whether the power is on", u.Name)
 	}
 	for _, w := range words {
 		switch strings.ToUpper(w) {
 		case "REPLACEBATT", "RB":
-			s.Warn("UPS %s needs a new battery", u.Name)
+			s.Report(AboutUPS, "warn", "UPS %s needs a new battery", u.Name)
 		case "OVERLOAD", "OVER":
-			s.Bad("UPS %s is overloaded", u.Name)
+			s.Report(AboutUPS, "bad", "UPS %s is overloaded", u.Name)
 		}
 	}
 }

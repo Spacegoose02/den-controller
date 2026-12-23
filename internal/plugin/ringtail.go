@@ -161,7 +161,7 @@ func ringtailFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 			g.Actions = can(x.Name, Start)
 		case "crashed":
 			g.State, g.Actions, more = "problem", can(x.Name, Start), "crashed"
-			s.Bad("%s crashed", x.Name)
+			s.Report(AboutGuest, "bad", "%s crashed", x.Name)
 		case "not_installed":
 			more = "not installed yet"
 		case "installing":

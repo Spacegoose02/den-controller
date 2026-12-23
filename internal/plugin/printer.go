@@ -285,7 +285,7 @@ func (s *Snapshot) reasons(list []string, stopped bool) {
 			continue
 		}
 		seen[text] = true
-		s.Issues = append(s.Issues, Issue{level, text})
+		s.Report(AboutOther, level, "%s", text)
 	}
 }
 

@@ -43,6 +43,7 @@ var Proxmox = Kind{
 	Server:   true,
 	ReadOnly: proxmoxReadOnly,
 	Fetch:    proxmoxFetch,
+	Disks:    proxmoxDisks,
 	Updates:  proxmoxUpdates,
 	Logs:     proxmoxLogs,
 }
@@ -206,7 +207,7 @@ func proxmoxFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 			n := Node{Name: r.Node, Online: r.Status == "online", CPU: r.CPU * 100, Memory: ratio(r.Mem, r.MaxMem), Uptime: r.Uptime}
 			if !n.Online {
 				n.CPU, n.Memory = -1, -1
-				s.Bad("Node %s is offline", r.Node)
+				s.Report(AboutState, "bad", "Node %s is offline", r.Node)
 			}
 			s.Nodes = append(s.Nodes, n)
 		case "qemu", "lxc":
@@ -246,7 +247,7 @@ func proxmoxFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 			}
 			if r.Status != "" && r.Status != "available" {
 				st.State = "bad"
-				s.Bad("%s is %s", label, r.Status)
+				s.Report(AboutDisk, "bad", "%s is %s", label, r.Status)
 			}
 			s.Full(label, r.Disk, r.MaxDisk)
 			s.Stores = append(s.Stores, st)
@@ -255,6 +256,74 @@ func proxmoxFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 	if len(s.Nodes) == 0 {
 		return nil, fmt.Errorf("the token can't see any nodes: add the PVEAuditor role on path / for both the user and the token")
 	}
+	noZFS := ""
+	for _, n := range s.Nodes {
+		if !n.Online {
+			continue
+		}
+		var pools []struct {
+			Name, Health string
+			Size, Alloc  float64
+		}
+		if err := pveGet(ctx, c, "/nodes/"+url.PathEscape(n.Name)+"/disks/zfs", &pools); err != nil {
+			noZFS = err.Error()
+			continue
+		}
+		for _, p := range pools {
+			x := Store{Name: p.Name, Kind: "array", Node: n.Name, Used: p.Alloc, Total: p.Size, State: "ok", Detail: "ZFS pool"}
+			if p.Health != "ONLINE" {
+				x.State, x.Detail = "bad", "ZFS pool, "+strings.ToLower(p.Health)
+				s.Report(AboutDisk, "bad", "ZFS pool %s on %s is %s", p.Name, n.Name, strings.ToLower(p.Health))
+			}
+			s.Stores = append(s.Stores, x)
+		}
+	}
+	if noZFS != "" {
+		s.Notes = append(s.Notes, "Couldn't read the health of ZFS pools: "+noZFS+".")
+	}
+	s.Notes = append(s.Notes, "Proxmox doesn't report temperatures.")
 	s.Summary = fmt.Sprintf("%d of %d guests running", running, guests)
+	return s, nil
+}
+
+// proxmoxDisks reads each disk's SMART result. Proxmox runs smartctl for this,
+// which wakes a sleeping disk.
+func proxmoxDisks(ctx context.Context, c *Client, now *Snapshot) (*Snapshot, error) {
+	s := &Snapshot{}
+	for _, n := range now.Nodes {
+		if !n.Online {
+			continue
+		}
+		var disks []struct {
+			DevPath, Model, Health string
+			Size                   float64
+			Wearout                any // percent of life left, or "N/A"
+		}
+		if err := pveGet(ctx, c, "/nodes/"+url.PathEscape(n.Name)+"/disks/list", &disks); err != nil {
+			return nil, err
+		}
+		for _, d := range disks {
+			x := Store{Name: strings.TrimPrefix(d.DevPath, "/dev/"), Kind: "disk", Node: n.Name, State: "ok", Detail: strings.TrimSpace(d.Model)}
+			name := x.Name + " on " + n.Name
+			switch h := strings.ToUpper(d.Health); {
+			case strings.Contains(h, "FAIL"):
+				x.State = "bad"
+				s.Report(AboutDisk, "bad", "Disk %s is failing, says SMART. Back up what's on it and replace it", name)
+			case h != "PASSED" && h != "OK":
+				x.State = "idle"
+				x.Detail = strings.TrimPrefix(x.Detail+", no SMART result", ", ")
+			}
+			if left, ok := d.Wearout.(float64); ok {
+				x.Detail = strings.TrimPrefix(fmt.Sprintf("%s, %.0f%% of its life left", x.Detail, left), ", ")
+				if left <= 10 {
+					if x.State != "bad" {
+						x.State = "warn"
+					}
+					s.Report(AboutDisk, "warn", "Disk %s has %.0f%% of its write life left", name, left)
+				}
+			}
+			s.Stores = append(s.Stores, x)
+		}
+	}
 	return s, nil
 }

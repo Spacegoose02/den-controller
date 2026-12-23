@@ -1,0 +1,11 @@
+.ai-chat { display: grid; gap: 12px; }
+.ai-chat .ai-says { max-width: 75ch; display: grid; gap: 10px; overflow-wrap: anywhere; }
+.ai-chat .ai-mine { justify-self: end; max-width: min(75ch, 90%); padding: 10px 14px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.ai-says ul, .ai-says ol { display: grid; gap: 6px; padding-left: 1.4em; }
+.ai-says code { background: var(--surface-2); padding: 1px 5px; border-radius: var(--radius-sm); }
+.ai-says pre { margin: 0; padding: 10px 14px; overflow-x: auto; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.ai-says pre code { padding: 0; background: none; overflow-wrap: normal; }
+.ai-suggest { display: grid; gap: 8px; padding: 12px 14px; background: var(--surface-2); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: var(--radius-sm); }
+.field textarea, .field select { width: 100%; min-height: 44px; padding: 8px 12px; font: inherit; font-size: max(16px, 1rem); color: var(--text); background: var(--surface-2); border: var(--border-width) var(--border-style) var(--border); border-radius: var(--radius-sm); }
+.field textarea { resize: vertical; }
+.ai-copy { display: block; padding: 10px 14px; user-select: all; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }

@@ -127,6 +127,21 @@ try {
   picture('android-signed-in.png')
   console.log('ok: added a passkey and signed in with it')
 
+  // The service worker's notifications come from the app, not from Chrome.
+  const allowed = await main.evaluate(async () => {
+    await navigator.serviceWorker.register('/sw.js')
+    const r = await navigator.serviceWorker.ready
+    if (Notification.permission === 'granted') await r.showNotification('Test alert')
+    return Notification.permission
+  })
+  if (allowed !== 'granted') throw new Error('notifications are ' + allowed + ', although the app has the permission')
+  await until('a notification from the app', () => sh('dumpsys notification --noredact').split('NotificationRecord(').some(n => n.includes('pkg=' + pkg) && n.includes('Test alert')))
+  sh('cmd statusbar expand-notifications')
+  await pause(1500)
+  picture('android-notification.png')
+  sh('cmd statusbar collapse')
+  console.log('ok: the app showed a notification')
+
   // Later starts go straight there, still signed in.
   sh('input keyevent KEYCODE_HOME')
   sh(`am force-stop ${pkg}`)

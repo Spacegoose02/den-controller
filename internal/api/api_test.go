@@ -20,6 +20,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/Spacegoose02/den-controller/internal/assistant"
 	"github.com/Spacegoose02/den-controller/internal/audit"
 	"github.com/Spacegoose02/den-controller/internal/auth"
 	"github.com/Spacegoose02/den-controller/internal/db"
@@ -57,7 +58,11 @@ func newRig(t *testing.T) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{Ctx: ctx, DB: d, Auth: a, Vault: v, Audit: al, Systems: m, Web: fstest.MapFS{"index.html": {Data: []byte("<!doctype html>app")}}}
+	ai, err := assistant.New(ctx, d, v, m, al)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Ctx: ctx, DB: d, Auth: a, Vault: v, Audit: al, Systems: m, AI: ai, Web: fstest.MapFS{"index.html": {Data: []byte("<!doctype html>app")}}}
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(func() { ts.Close(); cancel(); d.Close() })
 	r := &rig{t: t, s: s, ts: ts}
