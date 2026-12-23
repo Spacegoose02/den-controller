@@ -224,3 +224,14 @@ func TestUPSState(t *testing.T) {
 		t.Error("the charge was misread")
 	}
 }
+
+func TestUnraidUPSWords(t *testing.T) {
+	for status, want := range map[string]string{
+		"Online": UPSOnline, "On Battery": UPSBattery, "On Battery, Low Battery": UPSLow, "On Battery Low Battery": UPSLow, "ONBATT LOWBATT": UPSLow,
+		"Low Battery": UPSUnknown, "Offline": UPSUnknown, "Replace Battery": UPSUnknown, "Online Replace Battery": UPSOnline,
+	} {
+		if got := upsState(unraidUPS(status), 80); got != want {
+			t.Errorf("%q: got %s, want %s", status, got, want)
+		}
+	}
+}
