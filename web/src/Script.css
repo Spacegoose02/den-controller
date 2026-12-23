@@ -1,0 +1,4 @@
+.script {
+  margin: 0; max-height: 260px; overflow: auto; padding: 12px; font: .85em/1.5 var(--font-mono); white-space: pre;
+  color: var(--text); background: var(--surface-2); border: var(--border-width) var(--border-style) var(--border); border-radius: var(--radius-sm);
+}

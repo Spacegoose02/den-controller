@@ -30,6 +30,9 @@ type Kind struct {
 	Example string   `json:"example"` // sample address
 	Setup   []string `json:"setup"`   // how to make a read-only credential
 	Fields  []Field  `json:"fields"`
+	// Script is for systems whose credential is easiest to make by pasting
+	// commands into a terminal. It is shown below the setup steps.
+	Script string `json:"script,omitempty"`
 
 	// Control is nil for systems the controller can only watch.
 	Control *Control `json:"control"`
@@ -155,6 +158,7 @@ type Snapshot struct {
 	Guests  []Guest `json:"guests"`
 	Stores  []Store `json:"stores"`
 	UPS     []UPS   `json:"ups"`
+	Links   []Link  `json:"links,omitempty"`
 	Issues  []Issue `json:"issues"`
 	// Notes say what the system can't tell, so that silence never passes for good health.
 	Notes []string `json:"notes,omitempty"`
@@ -220,6 +224,10 @@ type Client struct {
 	Base   string
 	Secret func(name string) (string, error)
 	HTTP   *http.Client
+
+	// session is a sign-in that a plugin keeps between requests. A client is
+	// used by one goroutine at a time.
+	session string
 }
 
 const maxBody = 16 << 20
