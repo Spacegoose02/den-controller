@@ -1,0 +1,31 @@
+services:
+  den-controller:
+    # Builds from the public source, so there is nothing to clone or sign in to.
+    # To build a local copy instead: build: .
+    build: https://github.com/Spacegoose02/den-controller.git#main
+    image: den-controller
+    container_name: den-controller
+    restart: unless-stopped
+    ports:
+      # Behind a reverse proxy on the same machine, use "127.0.0.1:8420:8420".
+      - "8420:8420"
+    environment:
+      # The address you open in the browser. Passkeys need https and a real name.
+      DEN_URL: ${DEN_URL:-}
+      # Behind a reverse proxy that handles https, set both of these.
+      DEN_HTTP: ${DEN_HTTP:-}
+      DEN_TRUSTED_PROXIES: ${DEN_TRUSTED_PROXIES:-}
+    volumes:
+      # Keep these two apart. A backup of data alone gives up no credentials;
+      # data and keys together do.
+      - data:/data
+      - keys:/keys
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Leaves time to stop cleanly.
+    stop_grace_period: 15s
+
+volumes:
+  data:
+  keys:

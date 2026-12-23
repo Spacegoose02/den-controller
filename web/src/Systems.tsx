@@ -1,0 +1,265 @@
+import { useEffect, useState } from 'react'
+import { api, ApiError, type Cert, type Guest, type Kind, type Store, type System } from './api'
+import { ago, Button, bytes, Card, Dialog, Field, Meter, Note, StateTag, Tag, uptime, useAction, when } from './ui'
+
+export function Systems({ path }: { path: string[] }) {
+  const [list, setList] = useState<System[]>()
+  const [error, setError] = useState('')
+  const load = async (background = true) => {
+    try {
+      setList(await api<System[]>('GET', '/systems', undefined, background))
+      setError('')
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  useEffect(() => {
+    void load(false)
+    const t = setInterval(() => { if (!document.hidden) void load() }, 10_000)
+    const f = () => { if (!document.hidden) void load() }
+    document.addEventListener('visibilitychange', f)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', f) }
+  }, [])
+
+  // A system that was just added answers within seconds, so don't wait for the next round.
+  const checking = !!list?.some(s => s.status.state === 'checking')
+  useEffect(() => {
+    if (!checking) return
+    const t = setInterval(() => { if (!document.hidden) void load() }, 1000)
+    return () => clearInterval(t)
+  }, [checking])
+
+  const problem = error && <Note tone="bad">{error}{list && ' What you see below may be out of date.'}</Note>
+  if (!list) return problem || <p className="onbg">Loading…</p>
+  const [, view, id] = path
+  if (view === 'add') return <SystemForm done={load} />
+  const one = list.find(s => s.id === id)
+  if (view === 'edit' && one) return <SystemForm key={one.id} old={one} done={load} />
+  if (view === 'system' && one) return <>{problem}<Detail s={one} reload={load} /></>
+
+  const trouble = list.filter(s => !['ok', 'checking'].includes(s.status.state))
+  return (
+    <>
+      <div className="head">
+        <div>
+          <h1>Systems</h1>
+          <p>{list.length === 0 ? 'Nothing connected yet' : trouble.length ? `${trouble.length} of ${list.length} need attention` : `All ${list.length} are healthy`}</p>
+        </div>
+        {list.length > 0 && <a className="btn" href="#//add">Add a system</a>}
+      </div>
+      {problem}
+      {list.length === 0 && (
+        <Card title="Connect your first system">
+          <p>Add an Unraid, Proxmox or Procyon server with a read-only credential. The controller can look, but it can't change anything yet.</p>
+          <a className="btn main" href="#//add">Add a system</a>
+        </Card>
+      )}
+      <div className="grid">{list.map(s => <SystemCard key={s.id} s={s} />)}</div>
+    </>
+  )
+}
+
+function SystemCard({ s }: { s: System }) {
+  const d = s.status.data
+  const issues = d?.issues ?? []
+  const old = !!d && ['down', 'auth', 'cert'].includes(s.status.state)
+  return (
+    <Card title={<a href={'#//system/' + s.id}>{s.name}</a>} side={s.kindName}>
+      <div className="lr wrap"><StateTag state={s.status.state} />{d?.summary && <span className="m">{d.summary}</span>}</div>
+      {s.status.message && <p>{s.status.message}</p>}
+      {old && s.status.goodAt && <p className="m">Last seen {ago(s.status.goodAt)}</p>}
+      {!old && d?.nodes?.slice(0, 4).map(n => (
+        <div key={n.name} className="nodebox">
+          {d.nodes!.length > 1 && <b>{n.name}</b>}
+          {n.online ? <><Meter label="CPU" value={n.cpu} /><Meter label="Memory" value={n.memory} /></> : <Tag tone="bad">Offline</Tag>}
+        </div>
+      ))}
+      {!old && issues.length > 0 && (
+        <ul className="issues">
+          {issues.slice(0, 3).map(i => <li key={i.text}><Tag tone={i.level === 'bad' ? 'bad' : 'warn'}>{i.text}</Tag></li>)}
+          {issues.length > 3 && <li><a href={'#//system/' + s.id}>{issues.length - 3} more</a></li>}
+        </ul>
+      )}
+    </Card>
+  )
+}
+
+const kinds: Record<string, string> = { container: 'Containers', app: 'Apps', vm: 'Virtual machines', lxc: 'Linux containers' }
+const count = (g: Guest[]) => {
+  const n = (state: string) => g.filter(x => x.state === state).length
+  return `${n('running')} of ${g.length} running${n('problem') ? `, ${n('problem')} with a problem` : ''}`
+}
+const guestTag = (g: Guest) =>
+  g.state === 'running' ? <Tag tone="ok">Running</Tag>
+    : g.state === 'problem' ? <Tag tone="bad">Problem</Tag>
+      : g.state === 'paused' ? <Tag tone="idle">Paused</Tag>
+        : <Tag tone="idle" icon="stopped">Stopped</Tag>
+const storeTag = (s: Store) =>
+  s.state === 'ok' ? <Tag tone="ok">OK</Tag> : s.state === 'warn' ? <Tag tone="warn">Warning</Tag> : s.state === 'bad' ? <Tag tone="bad">Problem</Tag> : <Tag tone="idle">Idle</Tag>
+
+function Detail({ s, reload }: { s: System; reload: () => Promise<void> }) {
+  const [gone, setGone] = useState(false)
+  const { busy, error, run } = useAction()
+  const d = s.status.data
+  const many = (d?.nodes?.length ?? 0) > 1
+  return (
+    <>
+      <div className="head">
+        <div>
+          <h1>{s.name}</h1>
+          <p>{s.kindName}{d?.version && ' ' + d.version} at {s.url}</p>
+        </div>
+        <div className="row">
+          <Button icon="sync" disabled={busy} onClick={() => run(async () => { await api('POST', `/systems/${s.id}/refresh`); await new Promise(r => setTimeout(r, 2000)); await reload() })}>Check now</Button>
+          <a className="btn" href={'#//edit/' + s.id}>Change</a>
+          <Button look="danger" onClick={() => setGone(true)}>Remove</Button>
+        </div>
+      </div>
+      {error && <Note tone="bad">{error}</Note>}
+      {!s.verified && <Note tone="warn">This system didn't say what its credential may do, so the controller can't promise that it is read-only.</Note>}
+      {s.url.startsWith('http://') && <Note tone="warn">This system is connected without encryption, so its credential crosses your network in the clear.</Note>}
+      <Card title="Status" side={s.status.checkedAt ? 'Checked ' + ago(s.status.checkedAt) : ''}>
+        <div className="lr wrap"><StateTag state={s.status.state} />{d?.summary && <span className="m">{d.summary}</span>}</div>
+        {s.status.message && <p>{s.status.message}</p>}
+        {s.status.state === 'cert' && <p>If you renewed the certificate or reinstalled the system, open Change and accept the new one. If you didn't, find out why it changed before you do.</p>}
+        {s.status.message && s.status.goodAt && <p className="m">Everything below was read {ago(s.status.goodAt)}.</p>}
+        {!!d?.issues?.length && <ul className="issues">{d.issues.map(i => <li key={i.text}><Tag tone={i.level === 'bad' ? 'bad' : 'warn'}>{i.text}</Tag></li>)}</ul>}
+      </Card>
+      {d && <>
+        <div className="grid">
+          {d.nodes?.map(n => (
+            <Card key={n.name} title={n.name || s.name} side={n.uptime > 0 ? 'Up ' + uptime(n.uptime) : ''}>
+              {n.online ? <><Meter label="CPU" value={n.cpu} /><Meter label="Memory" value={n.memory} />{n.note && <p className="m">Memory: {n.note}</p>}</> : <Tag tone="bad">Offline</Tag>}
+            </Card>
+          ))}
+        </div>
+        {Object.entries(kinds).map(([k, title]) => {
+          const g = (d.guests ?? []).filter(x => x.kind === k).sort((a, b) => a.name.localeCompare(b.name))
+          return g.length > 0 && (
+            <Card key={k} title={title} side={count(g)} className="flush">
+              <table>
+                <thead><tr><th>Name</th>{many && <th>Node</th>}<th>State</th><th className="hide">Details</th></tr></thead>
+                <tbody>{g.map(x => (
+                  <tr key={(x.node ?? '') + x.name + x.detail}>
+                    <td><b>{x.name}</b>{x.update && <> <Tag tone="info">Update available</Tag></>}</td>
+                    {many && <td>{x.node}</td>}<td>{guestTag(x)}</td><td className="hide m">{x.detail}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </Card>
+          )
+        })}
+        {!!d.stores?.length && (
+          <Card title="Storage" className="flush">
+            <table>
+              <thead><tr><th>Name</th>{many && <th className="hide">Node</th>}<th>State</th><th>Used</th><th className="r hide">Temperature</th></tr></thead>
+              <tbody>{d.stores.map(x => (
+                <tr key={(x.node ?? '') + x.kind + x.name}>
+                  <td><b>{x.name}</b>{x.detail && <div className="m">{x.detail}</div>}</td>
+                  {many && <td className="hide">{x.node || 'Shared'}</td>}
+                  <td>{storeTag(x)}</td>
+                  <td>{x.total > 0 ? <Meter label={`${bytes(x.used)} of ${bytes(x.total)}`} value={x.used / x.total * 100} /> : <span className="m">Not shown</span>}</td>
+                  <td className="r num hide">{x.temp > 0 ? x.temp + ' °C' : ''}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </Card>
+        )}
+      </>}
+      {gone && (
+        <Dialog title={`Remove ${s.name}?`} onClose={() => setGone(false)}>
+          <p>The controller forgets this system and deletes its stored credential. Nothing on the system itself changes. Delete the token there too if you no longer need it.</p>
+          {error && <Note tone="bad">{error}</Note>}
+          <div className="row">
+            <Button look="danger" disabled={busy} onClick={async () => { if (await run(() => api('DELETE', '/systems/' + s.id))) { location.hash = '#/'; await reload() } }}>Remove</Button>
+            <Button onClick={() => setGone(false)}>Keep it</Button>
+          </div>
+        </Dialog>
+      )}
+    </>
+  )
+}
+
+function SystemForm({ old, done }: { old?: System; done: () => Promise<void> }) {
+  const [all, setAll] = useState<Kind[]>([])
+  const [kind, setKind] = useState(old?.kind ?? 'procyon')
+  const [name, setName] = useState(old?.name ?? '')
+  const [url, setUrl] = useState(old?.url ?? '')
+  const [secrets, setSecrets] = useState<Record<string, string>>({})
+  const [cert, setCert] = useState<Cert>()
+  const [question, setQuestion] = useState<'http' | 'unverified'>()
+  const [agreed, setAgreed] = useState({ allowHttp: false, acceptUnverified: false })
+  const { busy, error, run, form, clear } = useAction()
+  useEffect(() => { void run(async () => setAll(await api('GET', '/kinds'))) }, []) // eslint-disable-line
+  const k = all.find(x => x.id === kind)
+  if (!k) return error ? <Note tone="bad">{error}</Note> : <p className="onbg">Loading…</p>
+
+  const save = async (pin: string, more = agreed) => {
+    try {
+      const s = await api<System>(old ? 'PUT' : 'POST', '/systems' + (old ? '/' + old.id : ''), { kind, name, url, pin, secrets, ...more })
+      await done()
+      location.hash = '#//system/' + s.id
+    } catch (e) {
+      if (e instanceof ApiError && (e.code === 'http' || e.code === 'unverified')) setQuestion(e.code)
+      else throw e
+    }
+  }
+  const submit = async () => {
+    setCert(undefined)
+    setQuestion(undefined)
+    const p = await api<{ url: string; cert?: Cert }>('POST', '/probe', { url })
+    // Show an unknown certificate before anything secret is sent.
+    if (p.cert && !p.cert.trusted) setCert(p.cert)
+    else await save('')
+  }
+  const agree = (k: 'allowHttp' | 'acceptUnverified') => {
+    const next = { ...agreed, [k]: true }
+    setAgreed(next)
+    setQuestion(undefined)
+    void run(() => save(cert?.fingerprint ?? '', next))
+  }
+  return (
+    <>
+      <div className="head"><h1>{old ? 'Change ' + old.name : 'Add a system'}</h1></div>
+      <div className="grid two">
+        <Card title="Connection">
+          <form onSubmit={form(submit)}>
+            {!old && (
+              <fieldset><legend>Type</legend><div className="row">
+                {all.map(x => <label key={x.id} className="pick"><input type="radio" name="kind" checked={kind === x.id} onChange={() => { setKind(x.id); setSecrets({}); clear() }} />{x.name}</label>)}
+              </div></fieldset>
+            )}
+            <Field label="Name" value={name} onChange={e => setName(e.target.value)} placeholder="Tower" maxLength={64} required />
+            <Field label="Address" value={url} onChange={e => { setUrl(e.target.value); setAgreed({ allowHttp: false, acceptUnverified: false }) }} placeholder={k.example} autoCapitalize="none" spellCheck={false} required />
+            {k.fields.map(f => (
+              <Field key={kind + f.name} label={f.label} help={old ? 'Leave empty to keep the stored one' : f.help} type={f.secret ? 'password' : 'text'} autoComplete="off" data-1p-ignore spellCheck={false} autoCapitalize="none"
+                value={secrets[f.name] ?? ''} onChange={e => setSecrets({ ...secrets, [f.name]: e.target.value })} required={!old} />
+            ))}
+            {error && <Note tone="bad">{error}</Note>}
+            <div className="row"><Button type="submit" look="main" disabled={busy}>{busy ? 'Connecting…' : old ? 'Save' : 'Connect'}</Button><a className="btn" href={old ? '#//system/' + old.id : '#/'}>Cancel</a></div>
+          </form>
+        </Card>
+        <Card title={`Make a read-only credential in ${k.name}`}>
+          <ol>{k.setup.map(x => <li key={x}>{x}</li>)}</ol>
+          <p className="m">The controller refuses credentials that can change things. It stores this one encrypted, and never shows it again.</p>
+        </Card>
+      </div>
+      {cert && !question && (
+        <Dialog title="Is this your system?" onClose={() => setCert(undefined)}>
+          <p>Its certificate is self-made, which is normal at home. From now on, the controller will accept only this exact certificate.</p>
+          <dl><dt>Issued to</dt><dd>{cert.subject || 'No name'}</dd><dt>Expires</dt><dd>{when(cert.expires)}</dd><dt>SHA-256 fingerprint</dt><dd><code>{cert.fingerprint.toUpperCase().match(/../g)!.join(':')}</code></dd></dl>
+          {error && <Note tone="bad">{error}</Note>}
+          <div className="row"><Button look="main" disabled={busy} onClick={() => run(() => save(cert.fingerprint))}>{busy ? 'Connecting…' : 'Accept and connect'}</Button><Button onClick={() => setCert(undefined)}>Cancel</Button></div>
+        </Dialog>
+      )}
+      {question && (
+        <Dialog title={question === 'http' ? 'Connect without encryption?' : 'Connect without checking?'} onClose={() => setQuestion(undefined)}>
+          <p>{question === 'http'
+            ? "This address starts with http, so anyone on your network could read the credential. Use https if the system offers it."
+            : "The system didn't say what this credential may do. Continue only if you're sure you made it read-only."}</p>
+          <div className="row"><Button look="danger" onClick={() => agree(question === 'http' ? 'allowHttp' : 'acceptUnverified')}>Connect anyway</Button><Button onClick={() => setQuestion(undefined)}>Cancel</Button></div>
+        </Dialog>
+      )}
+    </>
+  )
+}

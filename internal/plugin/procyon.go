@@ -1,0 +1,293 @@
+package plugin
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// Procyon is reached through its endpoint for AI agents, the only one that
+// takes access tokens today.
+var Procyon = Kind{
+	ID: "procyon", Name: "Procyon", Example: "https://192.168.1.30",
+	Setup: []string{
+		"In Procyon, open Settings → AI agents.",
+		"Create a token named after this controller. Keep it read-only, and choose how long it lasts.",
+		"Copy the token: Procyon shows it once.",
+	},
+	Fields:   []Field{{Name: "token", Label: "Access token", Help: "Starts with procyon_", Secret: true}},
+	ReadOnly: procyonReadOnly,
+	Fetch:    procyonFetch,
+}
+
+func procyonRPC(ctx context.Context, c *Client, method string, params, out any) error {
+	tok, err := c.Secret("token")
+	if err != nil {
+		return err
+	}
+	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+	b, err := c.Do(ctx, "POST", "/api/mcp", http.Header{
+		"Authorization": {"Bearer " + tok}, "Content-Type": {"application/json"}, "Accept": {"application/json, text/event-stream"},
+	}, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	type answer struct {
+		ID     json.RawMessage
+		Result json.RawMessage
+		Error  *struct{ Message string }
+	}
+	var r answer
+	if json.Unmarshal(b, &r) != nil {
+		// A slow answer comes as an event stream: progress first, the result last.
+		found := false
+		for _, line := range strings.Split(string(b), "\n") {
+			d, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), "data:")
+			var x answer
+			if ok && json.Unmarshal([]byte(d), &x) == nil && (x.Result != nil || x.Error != nil) {
+				r, found = x, true
+			}
+		}
+		if !found {
+			return errors.New("this doesn't look like a Procyon server, or its version has no AI agents page")
+		}
+	}
+	if r.Error != nil {
+		return fmt.Errorf("Procyon said: %s", r.Error.Message)
+	}
+	return json.Unmarshal(r.Result, out)
+}
+
+func procyonTool(ctx context.Context, c *Client, name string, out any) error {
+	var r struct {
+		Content []struct{ Text string }
+		IsError bool
+	}
+	if err := procyonRPC(ctx, c, "tools/call", map[string]any{"name": name, "arguments": map[string]any{}}, &r); err != nil {
+		return err
+	}
+	if len(r.Content) == 0 {
+		return errors.New("Procyon sent an empty answer")
+	}
+	if r.IsError {
+		return fmt.Errorf("Procyon said: %s", r.Content[0].Text)
+	}
+	return json.Unmarshal([]byte(r.Content[0].Text), out)
+}
+
+func procyonReadOnly(ctx context.Context, c *Client) error {
+	var r struct {
+		Tools []struct {
+			Name        string
+			Annotations struct{ ReadOnlyHint *bool }
+		}
+	}
+	if err := procyonRPC(ctx, c, "tools/list", map[string]any{}, &r); err != nil {
+		return err
+	}
+	if len(r.Tools) == 0 {
+		return ErrUnverified
+	}
+	for _, t := range r.Tools {
+		if t.Annotations.ReadOnlyHint == nil || !*t.Annotations.ReadOnlyHint {
+			return fmt.Errorf("%w: it is a full-access token. Make a read-only one", ErrTooPowerful)
+		}
+	}
+	return nil
+}
+
+var inParens = regexp.MustCompile(`\(([\d.]+)%\)`)
+
+func percent(s string) float64 {
+	if m := inParens.FindStringSubmatch(s); m != nil {
+		s = m[1]
+	}
+	f, err := strconv.ParseFloat(strings.TrimSuffix(s, "%"), 64)
+	if err != nil {
+		return -1
+	}
+	return f
+}
+
+type procyonUsage struct{ Size, Used float64 }
+type procyonMember struct {
+	Name    string
+	Missing bool
+	Usage   *procyonUsage
+	Health  *procyonHealth
+}
+type procyonHealth struct {
+	Status   string
+	Temp     int
+	Warnings []string
+}
+
+func procyonFetch(ctx context.Context, c *Client) (*Snapshot, error) {
+	s := &Snapshot{}
+	var sys struct{ Hostname, DockerError string }
+	if err := procyonTool(ctx, c, "system_info", &sys); err != nil {
+		return nil, err
+	}
+	var hello struct{ ServerInfo struct{ Version string } }
+	if procyonRPC(ctx, c, "initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]string{"name": "den-controller", "version": "1"}}, &hello) == nil {
+		s.Version = hello.ServerInfo.Version
+	}
+	n := Node{Name: sys.Hostname, Online: true, CPU: -1, Memory: -1}
+	var missing []string
+
+	var now struct{ CPU, Memory string }
+	if err := procyonTool(ctx, c, "monitor_now", &now); err != nil {
+		missing = append(missing, "load")
+	} else {
+		n.CPU, n.Memory = percent(now.CPU), percent(now.Memory)
+		n.Note = now.Memory
+	}
+
+	var apps []struct{ Name, Title, State, Status string }
+	if err := procyonTool(ctx, c, "list_apps", &apps); err != nil {
+		missing = append(missing, "apps")
+	}
+	for _, a := range apps {
+		g := Guest{Name: a.Title, Kind: "app", Detail: a.Status}
+		if g.Name == "" {
+			g.Name = a.Name
+		}
+		switch a.State {
+		case "running":
+			g.State = "running"
+		case "paused":
+			g.State = "paused"
+		case "partial", "restarting", "dead", "unhealthy":
+			g.State = "problem"
+		default:
+			g.State = "stopped"
+		}
+		s.Guests = append(s.Guests, g)
+	}
+
+	var pool struct {
+		Mounted      bool
+		Usage        *procyonUsage
+		Data, Parity []procyonMember
+	}
+	inPool := false
+	if err := procyonTool(ctx, c, "storage_pool", &pool); err != nil {
+		missing = append(missing, "the storage pool")
+	} else if inPool = len(pool.Data) > 0; inPool {
+		x := Store{Name: "Pool", Kind: "array", State: "ok"}
+		if pool.Usage != nil {
+			x.Used, x.Total = pool.Usage.Used, pool.Usage.Size
+		}
+		if !pool.Mounted {
+			x.State, x.Detail = "bad", "not mounted"
+		}
+		s.Stores = append(s.Stores, x)
+		add := func(kind string, ds []procyonMember) {
+			for _, d := range ds {
+				x := Store{Name: d.Name, Kind: kind, State: "ok"}
+				if d.Usage != nil {
+					x.Used, x.Total = d.Usage.Used, d.Usage.Size
+				}
+				health(&x, d.Health)
+				if d.Missing {
+					x.State, x.Detail = "bad", "missing"
+				}
+				s.Stores = append(s.Stores, x)
+			}
+		}
+		add("parity", pool.Parity)
+		add("disk", pool.Data)
+	}
+	if !inPool {
+		var found struct {
+			Disks []struct {
+				Name, Kind string
+				Partitions []struct{ Usage *procyonUsage }
+				Smart      *procyonHealth
+			}
+		}
+		if err := procyonTool(ctx, c, "storage_disks", &found); err != nil {
+			missing = append(missing, "disks")
+		}
+		for _, d := range found.Disks {
+			x := Store{Name: d.Name, Kind: "disk", State: "ok"}
+			for _, p := range d.Partitions {
+				if p.Usage != nil {
+					x.Used += p.Usage.Used
+					x.Total += p.Usage.Size
+				}
+			}
+			health(&x, d.Smart)
+			s.Stores = append(s.Stores, x)
+		}
+	}
+
+	// Procyon's own Doctor already checks disks, space, backups and more, so
+	// its findings are used instead of judging the same things twice.
+	var doc struct {
+		Results []struct{ Title, Status, Summary, Dismissed string }
+	}
+	if err := procyonTool(ctx, c, "doctor_check", &doc); err != nil {
+		missing = append(missing, "health checks")
+		if sys.DockerError != "" {
+			s.Bad("Docker isn't working on this server")
+		}
+	}
+	for _, r := range doc.Results {
+		text := r.Title
+		if r.Summary != "" {
+			text += ": " + r.Summary
+		}
+		switch {
+		case r.Dismissed != "":
+		case r.Status == "fail":
+			s.Bad("%s", text)
+		case r.Status == "warn":
+			s.Warn("%s", text)
+		}
+	}
+
+	var ups struct {
+		Mode, Error   string
+		ChargePercent float64
+		Flags         []string
+	}
+	if procyonTool(ctx, c, "ups_status", &ups) == nil {
+		for _, f := range ups.Flags {
+			if f == "OB" {
+				s.Bad("Running on UPS battery, %.0f%% left", ups.ChargePercent)
+			}
+		}
+	}
+	if len(missing) > 0 {
+		s.Warn("Procyon didn't return %s", strings.Join(missing, ", "))
+	}
+	s.Nodes = []Node{n}
+	s.Summary = s.count("app", "apps")
+	return s, nil
+}
+
+func health(x *Store, h *procyonHealth) {
+	if h == nil {
+		return
+	}
+	x.Temp = h.Temp
+	switch h.Status {
+	case "warning":
+		x.State = "warn"
+	case "failing":
+		x.State = "bad"
+	case "standby":
+		x.State, x.Detail = "idle", "spun down"
+	}
+	if len(h.Warnings) > 0 {
+		x.Detail = h.Warnings[0]
+	}
+}

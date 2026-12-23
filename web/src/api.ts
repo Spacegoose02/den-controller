@@ -1,0 +1,108 @@
+export class ApiError extends Error {
+  constructor(public status: number, public code: string, message: string) {
+    super(message)
+  }
+}
+
+let onSignedOut = () => {}
+let askConfirm: () => Promise<boolean> = async () => false
+export const hooks = {
+  signedOut: (f: () => void) => { onSignedOut = f },
+  confirm: (f: () => Promise<boolean>) => { askConfirm = f },
+}
+
+async function send(method: string, path: string, body?: unknown, background = false) {
+  let res: Response
+  try {
+    res = await fetch('/api' + path, {
+      method,
+      headers: {
+        'X-Den': '1',
+        ...(body !== undefined && { 'Content-Type': 'application/json' }),
+        // The page's own refreshes must not keep an unattended session alive.
+        ...(background && { 'X-Den-Background': '1' }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError(0, 'offline', "The controller can't be reached. Check your network or VPN.")
+  }
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new ApiError(res.status, data?.code ?? 'server', data?.error ?? `The controller answered with HTTP ${res.status}`)
+  return data
+}
+
+/** Calls the API. When it wants proof that it's still you, asks and tries again. */
+export async function api<T = unknown>(method: string, path: string, body?: unknown, background = false): Promise<T> {
+  try {
+    return await send(method, path, body, background)
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'confirm' && !background) {
+      if (await askConfirm()) return send(method, path, body)
+      throw new ApiError(403, 'cancelled', 'Cancelled')
+    }
+    if (e instanceof ApiError && e.code === 'sign_in') onSignedOut()
+    throw e
+  }
+}
+
+type Ceremony = { id: string; options: { publicKey: never } }
+
+function passkeyProblem(e: unknown): never {
+  if (e instanceof ApiError) throw e
+  if (e instanceof DOMException && e.name === 'InvalidStateError') throw new Error('This device already has a passkey for the controller.')
+  if (e instanceof DOMException && e.name === 'NotAllowedError') throw new Error('The passkey was cancelled or timed out.')
+  throw new Error("This browser couldn't use a passkey.")
+}
+
+export async function createPasskey(name: string) {
+  const c = await api<Ceremony>('POST', '/account/passkeys/begin', { name })
+  try {
+    const cred = (await navigator.credentials.create({
+      publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(c.options.publicKey),
+    })) as PublicKeyCredential
+    return await api<{ recovery: string[] | null }>('POST', '/account/passkeys/finish?id=' + c.id, cred.toJSON())
+  } catch (e) {
+    passkeyProblem(e)
+  }
+}
+
+export async function usePasskey(path: '/login' | '/confirm') {
+  const c = await api<Ceremony>('POST', path + '/passkey/begin')
+  try {
+    const cred = (await navigator.credentials.get({
+      publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(c.options.publicKey),
+    })) as PublicKeyCredential
+    await api('POST', path + '/passkey/finish?id=' + c.id, cred.toJSON())
+  } catch (e) {
+    passkeyProblem(e)
+  }
+}
+
+export type Status = {
+  needsSetup: boolean; signedIn: boolean; secure: boolean; passkeys: boolean
+  passkeySetup?: boolean; name?: string; needsFactor?: boolean; version?: string
+}
+export type Node = { name: string; online: boolean; cpu: number; memory: number; uptime: number; note?: string }
+export type Guest = { name: string; kind: string; node?: string; state: string; detail?: string; update?: boolean }
+export type Store = { name: string; kind: string; node?: string; used: number; total: number; temp: number; state: string; detail?: string }
+export type Snapshot = {
+  version: string; summary: string
+  nodes: Node[] | null; guests: Guest[] | null; stores: Store[] | null; issues: { level: string; text: string }[] | null
+}
+export type State = 'checking' | 'ok' | 'warn' | 'bad' | 'down' | 'auth' | 'cert'
+export type System = {
+  id: string; kind: string; kindName: string; name: string; url: string; pinned: boolean; verified: boolean
+  status: { state: State; message?: string; checkedAt?: number; goodAt?: number; data?: Snapshot }
+}
+export type Kind = {
+  id: string; name: string; example: string; setup: string[]
+  fields: { name: string; label: string; help: string; secret: boolean }[]
+}
+export type Cert = { fingerprint: string; subject: string; expires: number; trusted: boolean }
+export type Account = {
+  name: string; totp: boolean; recoveryLeft: number
+  passkeys: { id: number; name: string; createdAt: number; usedAt: number }[]
+  sessions: { id: number; agent: string; ip: string; createdAt: number; seenAt: number; current: boolean }[]
+}
+export type AuditEntry = { id: number; at: number; actor: string; ip: string; action: string; target: string; result: string; detail: string }

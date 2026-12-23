@@ -1,0 +1,288 @@
+package plugin
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var Unraid = Kind{
+	ID: "unraid", Name: "Unraid", Example: "https://192.168.1.10",
+	Setup: []string{
+		"You need Unraid 7.2 or newer, or the Unraid Connect plugin on an older version.",
+		"In Unraid, open Settings → Management Access → API Keys and create a key.",
+		"Give it the Viewer role and no other permissions, then copy the key.",
+	},
+	Fields:   []Field{{Name: "key", Label: "API key", Secret: true}},
+	ReadOnly: unraidReadOnly,
+	Fetch:    unraidFetch,
+}
+
+// num reads numbers that Unraid sends as either JSON numbers or strings.
+type num float64
+
+func (n *num) UnmarshalJSON(b []byte) error {
+	s := strings.Trim(string(b), `"`)
+	if s == "null" || s == "" {
+		return nil
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	*n = num(f)
+	return err
+}
+
+func unraidQuery(ctx context.Context, c *Client, q string, out any) error {
+	key, err := c.Secret("key")
+	if err != nil {
+		return err
+	}
+	body, _ := json.Marshal(map[string]string{"query": q})
+	b, err := c.Do(ctx, "POST", "/graphql", http.Header{"X-Api-Key": {key}, "Content-Type": {"application/json"}}, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	var r struct {
+		Data   json.RawMessage
+		Errors []struct {
+			Message    string
+			Extensions struct{ Code string }
+		}
+	}
+	if err := json.Unmarshal(b, &r); err != nil {
+		return errors.New("this doesn't look like an Unraid server with the API turned on")
+	}
+	if len(r.Errors) > 0 {
+		m := r.Errors[0].Message
+		if strings.HasPrefix(r.Errors[0].Extensions.Code, "UNAUTH") || strings.Contains(strings.ToLower(m), "api key") {
+			return ErrAuth
+		}
+		if len(m) > 200 {
+			m = m[:200]
+		}
+		return fmt.Errorf("Unraid said: %s", m)
+	}
+	return json.Unmarshal(r.Data, out)
+}
+
+func unraidReadOnly(ctx context.Context, c *Client) error {
+	var r struct {
+		Me struct {
+			Roles       []string
+			Permissions []struct {
+				Resource string
+				Actions  []string
+			}
+		}
+	}
+	if err := unraidQuery(ctx, c, `{me{roles permissions{resource actions}}}`, &r); err != nil {
+		if errors.Is(err, ErrAuth) {
+			return err
+		}
+		return ErrUnverified
+	}
+	for _, x := range r.Me.Roles {
+		if x != "VIEWER" && x != "GUEST" {
+			return fmt.Errorf("%w: it has the %s role. Make a key with only the Viewer role", ErrTooPowerful, strings.ToLower(x))
+		}
+	}
+	for _, p := range r.Me.Permissions {
+		for _, a := range p.Actions {
+			if !strings.HasPrefix(strings.ToUpper(a), "READ") {
+				return fmt.Errorf("%w: it may %s %s. Make a key with only the Viewer role", ErrTooPowerful,
+					strings.ToLower(strings.ReplaceAll(a, "_", " ")), strings.ToLower(p.Resource))
+			}
+		}
+	}
+	if len(r.Me.Roles) == 0 && len(r.Me.Permissions) == 0 {
+		return ErrUnverified
+	}
+	return nil
+}
+
+type unraidDisk struct {
+	Name, Status, Color string
+	Temp, Warning       int
+	Critical            int
+	NumErrors           num
+	FsSize, FsUsed      num
+	Size                num
+	IsSpinning          *bool
+}
+
+func unraidFetch(ctx context.Context, c *Client) (*Snapshot, error) {
+	s := &Snapshot{}
+	var info struct {
+		Info struct {
+			OS       struct{ Hostname, Uptime string }
+			Versions struct{ Core struct{ Unraid string } }
+		}
+	}
+	// This one has to work. The rest are asked separately, so a feature that is
+	// off or unknown to this version doesn't hide everything else.
+	if err := unraidQuery(ctx, c, `{info{os{hostname uptime} versions{core{unraid}}}}`, &info); err != nil {
+		return nil, err
+	}
+	s.Version = info.Info.Versions.Core.Unraid
+	n := Node{Name: info.Info.OS.Hostname, Online: true, CPU: -1, Memory: -1}
+	if t, err := time.Parse(time.RFC3339, info.Info.OS.Uptime); err == nil {
+		n.Uptime = int64(time.Since(t).Seconds())
+	}
+	var missing []string
+
+	var met struct {
+		Metrics struct {
+			CPU, Memory *struct{ PercentTotal float64 }
+		}
+	}
+	if err := unraidQuery(ctx, c, `{metrics{cpu{percentTotal} memory{percentTotal}}}`, &met); err != nil {
+		missing = append(missing, "load")
+	} else {
+		if met.Metrics.CPU != nil {
+			n.CPU = met.Metrics.CPU.PercentTotal
+		}
+		if met.Metrics.Memory != nil {
+			n.Memory = met.Metrics.Memory.PercentTotal
+		}
+	}
+
+	var arr struct {
+		Array struct {
+			State                   string
+			Capacity                struct{ Kilobytes struct{ Used, Total num } }
+			Parities, Disks, Caches []unraidDisk
+			ParityCheckStatus       struct {
+				Running  bool
+				Progress int
+			}
+		}
+	}
+	const disk = `{name status color temp warning critical numErrors fsSize fsUsed size isSpinning}`
+	state := ""
+	if err := unraidQuery(ctx, c, `{array{state capacity{kilobytes{used total}} parityCheckStatus{running progress} parities`+disk+` disks`+disk+` caches`+disk+`}}`, &arr); err != nil {
+		missing = append(missing, "the array")
+	} else {
+		a := arr.Array
+		state = "Array " + strings.ToLower(strings.ReplaceAll(a.State, "_", " "))
+		as := "ok"
+		switch a.State {
+		case "STARTED":
+		case "STOPPED":
+			as = "idle"
+			s.Warn("The array is stopped")
+		default:
+			as = "bad"
+			s.Bad("The array reports: %s", strings.ToLower(strings.ReplaceAll(a.State, "_", " ")))
+		}
+		if a.ParityCheckStatus.Running {
+			state += fmt.Sprintf(", parity check %d%%", a.ParityCheckStatus.Progress)
+		}
+		used, total := float64(a.Capacity.Kilobytes.Used)*1024, float64(a.Capacity.Kilobytes.Total)*1024
+		s.Stores = append(s.Stores, Store{Name: "Array", Kind: "array", Used: used, Total: total, State: as})
+		s.Full("The array", used, total)
+		add := func(kind string, ds []unraidDisk) {
+			for _, d := range ds {
+				if d.Status == "DISK_NP" { // an empty slot
+					continue
+				}
+				x := Store{Name: d.Name, Kind: kind, Used: float64(d.FsUsed) * 1024, Total: float64(d.FsSize) * 1024, Temp: d.Temp, State: "ok"}
+				if d.IsSpinning != nil && !*d.IsSpinning {
+					x.State, x.Detail = "idle", "spun down"
+				}
+				hot, crit := d.Warning, d.Critical
+				if hot <= 0 {
+					hot = 50
+				}
+				if crit <= 0 {
+					crit = 60
+				}
+				if d.Temp >= crit {
+					x.State = "bad"
+					s.Bad("Disk %s is at %d °C", d.Name, d.Temp)
+				} else if d.Temp >= hot {
+					x.State = "warn"
+					s.Warn("Disk %s is at %d °C", d.Name, d.Temp)
+				}
+				if d.NumErrors > 0 {
+					x.State, x.Detail = "bad", fmt.Sprintf("%.0f errors", float64(d.NumErrors))
+					s.Bad("Disk %s has %.0f errors", d.Name, float64(d.NumErrors))
+				}
+				if d.Status != "" && d.Status != "DISK_OK" {
+					x.State, x.Detail = "bad", strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(d.Status, "DISK_"), "_", " "))
+					s.Bad("Disk %s has a problem (%s)", d.Name, x.Detail)
+				}
+				s.Stores = append(s.Stores, x)
+			}
+		}
+		add("parity", a.Parities)
+		add("disk", a.Disks)
+		add("cache", a.Caches)
+	}
+
+	var dk struct {
+		Docker struct {
+			Containers []struct {
+				Names             []string
+				State, Status     string
+				IsUpdateAvailable *bool
+			}
+		}
+	}
+	err := unraidQuery(ctx, c, `{docker{containers{names state status isUpdateAvailable}}}`, &dk)
+	if err != nil {
+		err = unraidQuery(ctx, c, `{docker{containers{names state status}}}`, &dk)
+	}
+	if err != nil {
+		missing = append(missing, "containers")
+	}
+	for _, x := range dk.Docker.Containers {
+		g := Guest{Kind: "container", State: "stopped", Detail: x.Status, Update: x.IsUpdateAvailable != nil && *x.IsUpdateAvailable}
+		if len(x.Names) > 0 {
+			g.Name = strings.TrimPrefix(x.Names[0], "/")
+		}
+		switch x.State {
+		case "RUNNING":
+			g.State = "running"
+			if strings.Contains(x.Status, "(unhealthy)") {
+				g.State = "problem"
+				s.Warn("Container %s is unhealthy", g.Name)
+			}
+		case "PAUSED":
+			g.State = "paused"
+		}
+		s.Guests = append(s.Guests, g)
+	}
+
+	var vms struct {
+		VMs struct {
+			Domain []struct{ Name, State string }
+		}
+	}
+	// VMs are often turned off in Unraid, so no answer here isn't a problem.
+	if unraidQuery(ctx, c, `{vms{domain{name state}}}`, &vms) == nil {
+		for _, v := range vms.VMs.Domain {
+			g := Guest{Name: v.Name, Kind: "vm", State: "stopped"}
+			switch v.State {
+			case "RUNNING", "IDLE":
+				g.State = "running"
+			case "PAUSED", "PMSUSPENDED":
+				g.State = "paused"
+			case "CRASHED":
+				g.State = "problem"
+				s.Bad("VM %s crashed", v.Name)
+			}
+			s.Guests = append(s.Guests, g)
+		}
+	}
+	if len(missing) > 0 {
+		s.Warn("Unraid didn't return %s: check the key's permissions", strings.Join(missing, ", "))
+	}
+	s.Nodes = []Node{n}
+	s.Summary = strings.TrimPrefix(state+", "+s.count("container", "containers"), ", ")
+	return s, nil
+}

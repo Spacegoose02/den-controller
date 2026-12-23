@@ -1,0 +1,408 @@
+[
+ {
+  "id": "reactor-core",
+  "name": "Reactor Core",
+  "group": "Nuclear",
+  "scheme": "dark",
+  "note": "Cherenkov blue glowing under deep water"
+ },
+ {
+  "id": "fallout-shelter",
+  "name": "Fallout Shelter",
+  "group": "Nuclear",
+  "scheme": "dark",
+  "note": "Civil defense yellow and black"
+ },
+ {
+  "id": "wasteland-terminal",
+  "name": "Wasteland Terminal",
+  "group": "Nuclear",
+  "scheme": "dark",
+  "note": "Wrist computer green from after the bombs"
+ },
+ {
+  "id": "control-room-1970",
+  "name": "Control Room 1970",
+  "group": "Nuclear",
+  "scheme": "light",
+  "note": "Seafoam panels and bakelite switches"
+ },
+ {
+  "id": "uranium-glass",
+  "name": "Uranium Glass",
+  "group": "Nuclear",
+  "scheme": "dark",
+  "note": "Ultraviolet light on vaseline glass"
+ },
+ {
+  "id": "trinity-dawn",
+  "name": "Trinity Dawn",
+  "group": "Nuclear",
+  "scheme": "dark",
+  "note": "Desert sky a second after the flash"
+ },
+ {
+  "id": "meltdown",
+  "name": "Meltdown",
+  "group": "Nuclear",
+  "scheme": "dark",
+  "note": "Every alarm in the building at once"
+ },
+ {
+  "id": "containment-white",
+  "name": "Containment White",
+  "group": "Nuclear",
+  "scheme": "light",
+  "note": "Clean suit, sealed room, magenta trefoil"
+ },
+ {
+  "id": "cold-war-bunker",
+  "name": "Cold War Bunker",
+  "group": "Nuclear",
+  "scheme": "dark",
+  "note": "Olive drab concrete and stencil paint"
+ },
+ {
+  "id": "amber-crt",
+  "name": "Amber CRT",
+  "group": "Retro",
+  "scheme": "dark",
+  "note": "A warm monochrome terminal at 2 a.m."
+ },
+ {
+  "id": "chicago-95",
+  "name": "Chicago 95",
+  "group": "Retro",
+  "scheme": "light",
+  "note": "Gray bevels, teal desktop, navy title bars"
+ },
+ {
+  "id": "beige-box",
+  "name": "Beige Box",
+  "group": "Retro",
+  "scheme": "light",
+  "note": "The family PC, sun-yellowed and loyal"
+ },
+ {
+  "id": "eight-bit-arcade",
+  "name": "8-Bit Arcade",
+  "group": "Retro",
+  "scheme": "dark",
+  "note": "Insert coin to restart container"
+ },
+ {
+  "id": "pocket-brick",
+  "name": "Pocket Brick",
+  "group": "Retro",
+  "scheme": "light",
+  "note": "Four shades of handheld green"
+ },
+ {
+  "id": "disco-seventies",
+  "name": "Disco Seventies",
+  "group": "Retro",
+  "scheme": "dark",
+  "note": "Walnut, mustard, avocado, one mirror ball"
+ },
+ {
+  "id": "miami-eighty-six",
+  "name": "Miami 86",
+  "group": "Retro",
+  "scheme": "dark",
+  "note": "Neon script over a pastel sunset"
+ },
+ {
+  "id": "neon-diner",
+  "name": "Neon Diner",
+  "group": "Retro",
+  "scheme": "dark",
+  "note": "Chrome, cherry pie and a buzzing sign"
+ },
+ {
+  "id": "mainframe",
+  "name": "Mainframe",
+  "group": "Retro",
+  "scheme": "light",
+  "note": "Green-bar paper and a very long print queue"
+ },
+ {
+  "id": "blue-boot",
+  "name": "Blue Boot",
+  "group": "Retro",
+  "scheme": "dark",
+  "note": "Setup is copying files, please wait"
+ },
+ {
+  "id": "typewriter",
+  "name": "Typewriter",
+  "group": "Retro",
+  "scheme": "light",
+  "note": "Carbon copies and a red ribbon"
+ },
+ {
+  "id": "jazz-age",
+  "name": "Jazz Age",
+  "group": "Retro",
+  "scheme": "dark",
+  "note": "Black lacquer, brass inlay, late supper"
+ },
+ {
+  "id": "night-market",
+  "name": "Night Market",
+  "group": "Cyberpunk",
+  "scheme": "dark",
+  "note": "Rain, noodles and pink signage"
+ },
+ {
+  "id": "chrome-yellow",
+  "name": "Chrome Yellow",
+  "group": "Cyberpunk",
+  "scheme": "dark",
+  "note": "Loud corporate yellow, louder glitches"
+ },
+ {
+  "id": "netrunner",
+  "name": "Netrunner",
+  "group": "Cyberpunk",
+  "scheme": "dark",
+  "note": "Red wireframes on the black side of the net"
+ },
+ {
+  "id": "ghost-protocol",
+  "name": "Ghost Protocol",
+  "group": "Cyberpunk",
+  "scheme": "dark",
+  "note": "Pale cyan data, almost nothing else"
+ },
+ {
+  "id": "synth-grid",
+  "name": "Synth Grid",
+  "group": "Cyberpunk",
+  "scheme": "dark",
+  "note": "Endless purple grid, setting sun"
+ },
+ {
+  "id": "digital-rain",
+  "name": "Digital Rain",
+  "group": "Cyberpunk",
+  "scheme": "dark",
+  "note": "There is no server"
+ },
+ {
+  "id": "toxic-alley",
+  "name": "Toxic Alley",
+  "group": "Cyberpunk",
+  "scheme": "dark",
+  "note": "Acid green and hazard violet"
+ },
+ {
+  "id": "white-clinic",
+  "name": "White Clinic",
+  "group": "Cyberpunk",
+  "scheme": "light",
+  "note": "A spotless megacorp medical floor"
+ },
+ {
+  "id": "holo-vapor",
+  "name": "Holo Vapor",
+  "group": "Cyberpunk",
+  "scheme": "light",
+  "note": "Iridescent foil and soft lilac fog"
+ },
+ {
+  "id": "slate",
+  "name": "Slate",
+  "group": "Modern",
+  "scheme": "dark",
+  "note": "Quiet dark gray with one clean blue"
+ },
+ {
+  "id": "paper",
+  "name": "Paper",
+  "group": "Modern",
+  "scheme": "light",
+  "note": "White, black, and nothing in the way"
+ },
+ {
+  "id": "graphite-mono",
+  "name": "Graphite Mono",
+  "group": "Modern",
+  "scheme": "dark",
+  "note": "Pure grayscale until something breaks"
+ },
+ {
+  "id": "nordic-frost",
+  "name": "Nordic Frost",
+  "group": "Modern",
+  "scheme": "dark",
+  "note": "Cold slate blue and pale ice"
+ },
+ {
+  "id": "glasshouse",
+  "name": "Glasshouse",
+  "group": "Modern",
+  "scheme": "dark",
+  "note": "Soft gradients behind rounded panels"
+ },
+ {
+  "id": "soft-clay",
+  "name": "Soft Clay",
+  "group": "Modern",
+  "scheme": "light",
+  "note": "Rounded, matte and friendly"
+ },
+ {
+  "id": "ink-violet",
+  "name": "Ink Violet",
+  "group": "Modern",
+  "scheme": "dark",
+  "note": "Near-black plum with lavender controls"
+ },
+ {
+  "id": "swiss-red",
+  "name": "Swiss Red",
+  "group": "Modern",
+  "scheme": "light",
+  "note": "Big type, hard edges, one red"
+ },
+ {
+  "id": "evergreen",
+  "name": "Evergreen",
+  "group": "Modern",
+  "scheme": "light",
+  "note": "Fresh white with a deep green lead"
+ },
+ {
+  "id": "starship-console",
+  "name": "Starship Console",
+  "group": "Space",
+  "scheme": "dark",
+  "note": "Rounded color blocks from the bridge"
+ },
+ {
+  "id": "mission-control-69",
+  "name": "Mission Control 69",
+  "group": "Space",
+  "scheme": "dark",
+  "note": "Gray-green consoles and one small step"
+ },
+ {
+  "id": "red-planet",
+  "name": "Red Planet",
+  "group": "Space",
+  "scheme": "dark",
+  "note": "Rust dust and a thin pink sky"
+ },
+ {
+  "id": "deep-field",
+  "name": "Deep Field",
+  "group": "Space",
+  "scheme": "dark",
+  "note": "A thousand galaxies behind the dashboard"
+ },
+ {
+  "id": "lunar-base",
+  "name": "Lunar Base",
+  "group": "Space",
+  "scheme": "light",
+  "note": "White hull panels on gray regolith"
+ },
+ {
+  "id": "eclipse",
+  "name": "Eclipse",
+  "group": "Space",
+  "scheme": "dark",
+  "note": "Total darkness with a burning rim"
+ },
+ {
+  "id": "deep-ocean",
+  "name": "Deep Ocean",
+  "group": "Nature",
+  "scheme": "dark",
+  "note": "Below the light, bioluminescent"
+ },
+ {
+  "id": "forest-floor",
+  "name": "Forest Floor",
+  "group": "Nature",
+  "scheme": "dark",
+  "note": "Moss, bark and a chanterelle or two"
+ },
+ {
+  "id": "northern-lights",
+  "name": "Northern Lights",
+  "group": "Nature",
+  "scheme": "dark",
+  "note": "Green curtains over a frozen lake"
+ },
+ {
+  "id": "cherry-blossom",
+  "name": "Cherry Blossom",
+  "group": "Nature",
+  "scheme": "light",
+  "note": "Pink petals on a gray branch"
+ },
+ {
+  "id": "desert-dusk",
+  "name": "Desert Dusk",
+  "group": "Nature",
+  "scheme": "dark",
+  "note": "Terracotta walls, turquoise door"
+ },
+ {
+  "id": "thunderhead",
+  "name": "Thunderhead",
+  "group": "Nature",
+  "scheme": "dark",
+  "note": "Storm gray split by lightning"
+ },
+ {
+  "id": "blueprint",
+  "name": "Blueprint",
+  "group": "Workshop",
+  "scheme": "dark",
+  "note": "White lines on cyanotype blue"
+ },
+ {
+  "id": "steelworks",
+  "name": "Steelworks",
+  "group": "Workshop",
+  "scheme": "dark",
+  "note": "Brushed metal and molten orange"
+ },
+ {
+  "id": "race-control",
+  "name": "Race Control",
+  "group": "Workshop",
+  "scheme": "dark",
+  "note": "Pit wall timing screens"
+ },
+ {
+  "id": "submarine",
+  "name": "Submarine",
+  "group": "Workshop",
+  "scheme": "dark",
+  "note": "Red-lit night watch, silent running"
+ },
+ {
+  "id": "circuit-board",
+  "name": "Circuit Board",
+  "group": "Workshop",
+  "scheme": "dark",
+  "note": "Solder mask green and gold pads"
+ },
+ {
+  "id": "high-contrast-dark",
+  "name": "High Contrast Dark",
+  "group": "Accessible",
+  "scheme": "dark",
+  "note": "Largest contrast, for tired eyes"
+ },
+ {
+  "id": "high-contrast-light",
+  "name": "High Contrast Light",
+  "group": "Accessible",
+  "scheme": "light",
+  "note": "Black on white with heavy outlines"
+ }
+]

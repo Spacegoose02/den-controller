@@ -1,0 +1,92 @@
+# Den Controller
+
+One control panel for a home lab: servers, containers, virtual machines and storage, on a desktop or a phone.
+
+This is phase 1, the foundation. It **watches** Unraid, Proxmox VE and Procyon servers. It can't change anything on
+them yet, and it refuses credentials that could.
+
+- Status, load, containers, virtual machines, disks and problems for every server on one page
+- Sign-in with a passkey, or with a password plus an authenticator app
+- Credentials stored encrypted, and an activity log that shows tampering
+- 58 themes: nuclear, retro, cyberpunk, modern and more
+- Installs to a phone's home screen
+
+## Install
+
+The controller is one container. It listens on port 8420 and serves https with its own certificate until you give it a
+better one. At first start its log shows a **setup code**, which the setup page asks for.
+
+Don't forward its port on your router. To reach it from outside, use a VPN such as WireGuard or Tailscale.
+
+### On Procyon
+
+1. Add a multi-container app and paste [`compose.yaml`](compose.yaml). The first start builds the image, which takes a
+   few minutes.
+2. Open `https://<server>:8420`, accept the certificate warning, and enter the setup code from the app's log.
+
+To use passkeys, give it a name with Procyon's own reverse proxy:
+
+1. In the compose file, publish the port as `"127.0.0.1:8420:8420"`, so the proxy is the only way in, and set
+
+   ```yaml
+   DEN_URL: https://den.home.arpa        # the name you'll use
+   DEN_HTTP: "1"                         # the proxy handles https
+   DEN_TRUSTED_PROXIES: 172.16.0.0/12    # Docker's own networks, where the proxy's requests come from
+   ```
+
+2. On Procyon's **Proxy** page, turn on HTTPS and add that hostname for port 8420.
+3. Point the name at the server in your router, Pi-hole or AdGuard Home.
+
+With a domain you own, use a name under it and Procyon gets a Let's Encrypt certificate. With a home-only name such as
+`den.home.arpa`, Procyon signs the certificate itself, and each device has to trust Procyon's certificate authority once.
+
+Procyon runs as root, so whoever controls Procyon can read everything in this container, stored credentials included.
+That is true of any host. Keep the credentials you store read-only.
+
+### On Unraid
+
+In Unraid's terminal:
+
+```sh
+docker build -t den-controller https://github.com/Spacegoose02/den-controller.git#main
+docker run -d --name den-controller --restart unless-stopped \
+  -p 8420:8420 --user 99:100 --read-only --cap-drop ALL --security-opt no-new-privileges \
+  -v /mnt/user/appdata/den-controller/data:/data \
+  -v /mnt/user/appdata/den-controller/keys:/keys \
+  den-controller
+docker logs den-controller
+```
+
+Create the two folders first and give them to `99:100`. The container stops with an explanation if it can't write to them.
+
+A controller hosted on Unraid goes offline when the array stops, because Docker stops with it.
+
+## Settings
+
+| Variable | Default | What it does |
+|---|---|---|
+| `DEN_URL` | | The address you open. Passkeys need https and a real name, not an IP address |
+| `DEN_HTTP` | | `1` serves plain http, for use behind a proxy that handles https |
+| `DEN_TRUSTED_PROXIES` | | Addresses or ranges whose `X-Forwarded-For` is believed |
+| `DEN_TLS_CERT`, `DEN_TLS_KEY` | | Your own certificate. Renewed files are picked up without a restart |
+| `DEN_AUDIT_COPY` | | A syslog server that gets a copy of every activity entry, such as `udp://192.168.1.10:514` |
+| `DEN_LISTEN` | `:8420` | Address to listen on |
+| `DEN_DATA`, `DEN_KEYS` | `/data`, `/keys` | Where the database and the encryption key live |
+
+**Back up `/data` and `/keys` separately.** The database without the key gives up no credentials.
+
+## Develop
+
+Go 1.27 and Node 24. The web app is built into the server, so build it first.
+
+```sh
+cd web && npm ci && npm run build && cd ..
+go test ./...
+DEN_DATA=./data DEN_KEYS=./keys DEN_HTTP=1 DEN_URL=http://localhost:8420 go run ./cmd/den
+```
+
+- `internal/plugin`: one file for each type of system
+- `internal/systems`: polling and stored systems
+- `internal/auth`, `internal/vault`, `internal/audit`: sign-in, encrypted credentials, activity log
+- `internal/api`: every route, with the level of sign-in it needs
+- `web/src`: the web app. All colors, fonts and shapes come from `web/src/themes`
