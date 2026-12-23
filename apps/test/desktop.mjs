@@ -27,7 +27,7 @@ async function until(what, f, ms = 20000) {
 const flags = ['--remote-debugging-port=19222', `--user-data-dir=${join(dir, 'profile')}`, '--no-first-run', '--no-default-browser-check', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : [])]
 const wrapper = join(dir, win ? 'browser.cmd' : 'browser')
 writeFileSync(wrapper, win
-  ? `@start "" "${browser}" ${flags.map(f => `"${f}"`).join(' ')} %*\r\n`
+  ? `@"${browser}" ${flags.map(f => `"${f}"`).join(' ')} %*\r\n`
   : `#!/bin/sh\nexec "${browser}" ${flags.map(f => `'${f}'`).join(' ')} "$@"\n`)
 if (!win) chmodSync(wrapper, 0o755)
 const env = { ...process.env, DEN_APP_BROWSER: wrapper, APPDATA: join(dir, 'config'), XDG_CONFIG_HOME: join(dir, 'config') }
@@ -112,6 +112,9 @@ try {
   await page(url)
   if (await Promise.race([third, pause(15000).then(() => 'still running')]) !== 0) fail('the app kept running after its window closed')
   console.log('ok: explained that the controller was gone, and tried again')
+} catch (e) {
+  console.log('open pages:', b?.contexts()[0].pages().map(p => p.url()))
+  throw e
 } finally {
   await b?.newBrowserCDPSession().then(s => s.send('Browser.close')).catch(() => {})
   server.kill()

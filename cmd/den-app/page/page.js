@@ -16,7 +16,8 @@ async function connect(force) {
     const r = await res.json()
     if (r.state === 'ok') {
       say('Den Controller is open. You can close this window.', true)
-      window.close()
+      // The other window should be up first: closing the last one ends the browser.
+      setTimeout(() => window.close(), 1000)
     } else {
       say(r.message, r.state === 'tab')
       anyway.hidden = r.state === 'error' || r.state === 'tab'
