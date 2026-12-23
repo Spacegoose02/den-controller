@@ -43,12 +43,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:autofillHints=""
-            android:hint="@string/address_hint"
             android:imeOptions="actionGo"
             android:inputType="textUri"
             android:minHeight="48dp"
-            android:textColor="@color/text"
-            android:textColorHint="@color/soft" />
+            android:textColor="@color/text" />
 
         <TextView
             android:layout_width="match_parent"

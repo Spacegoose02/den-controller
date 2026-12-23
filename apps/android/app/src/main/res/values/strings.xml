@@ -2,8 +2,7 @@
 <resources>
     <string name="app_name">Den Controller</string>
     <string name="address_label">Your controller\'s address</string>
-    <string name="address_hint" translatable="false">https://den.example.com</string>
-    <string name="address_help">Use the address you open in your browser. Passkeys work only at the name you set them up with, not at an IP address.</string>
+    <string name="address_help">Use the address you open in your browser, such as https://den.example.com. Passkeys work only at the name you set them up with, not at an IP address.</string>
     <string name="connect">Connect</string>
     <string name="anyway">Open anyway</string>
     <string name="change_address">Change address</string>
