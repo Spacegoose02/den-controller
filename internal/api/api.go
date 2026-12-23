@@ -106,13 +106,15 @@ func (s *Server) Handler() http.Handler {
 	h("GET /api/status", open, s.status)
 	h("POST /api/setup", open, s.setup)
 	h("POST /api/login", open, s.login)
-	h("POST /api/login/passkey/begin", open, func(_ http.ResponseWriter, r *http.Request) (any, error) { return ceremony(s.Auth.BeginAssertion(nil)) })
+	h("POST /api/login/passkey/begin", open, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return ceremony(s.Auth.BeginAssertion(nil, s.clientIP(r)))
+	})
 	h("POST /api/login/passkey/finish", open, s.passkeyLogin)
 	h("POST /api/logout", enrolling, s.logout)
 
 	h("POST /api/confirm", member, s.confirm)
 	h("POST /api/confirm/passkey/begin", member, func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		return ceremony(s.Auth.BeginAssertion(session(r)))
+		return ceremony(s.Auth.BeginAssertion(session(r), s.clientIP(r)))
 	})
 	h("POST /api/confirm/passkey/finish", member, s.confirmPasskey)
 
@@ -458,8 +460,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
 	u, err := s.Auth.Login(s.clientIP(r), in.Name, in.Password, in.Code)
 	if err != nil {
 		// The typed name isn't recorded: people sometimes type a password there.
-		if errors.Is(err, auth.ErrDenied) {
+		if errors.Is(err, auth.ErrDenied) || errors.Is(err, auth.ErrHeld) {
 			s.note(r, "unknown", "Sign in", "", err, "")
+			err = auth.ErrDenied
 		}
 		return nil, err
 	}
@@ -505,7 +508,7 @@ func (s *Server) confirm(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	err := s.Auth.Confirm(session(r), s.clientIP(r), in.Password, in.Code)
-	if errors.Is(err, auth.ErrDenied) {
+	if errors.Is(err, auth.ErrDenied) || errors.Is(err, auth.ErrHeld) {
 		s.note(r, "", "Confirm identity", "", err, "")
 		return nil, fail(403, "denied", "wrong password or code")
 	}
@@ -559,6 +562,7 @@ func (s *Server) totpEnable(_ http.ResponseWriter, r *http.Request) (any, error)
 		return nil, err
 	}
 	codes, err := s.Auth.EnableTOTP(session(r), in.Secret, in.Code)
+	s.lockOrphan()
 	if err != nil {
 		return nil, fail(422, "input", err.Error())
 	}
@@ -582,6 +586,7 @@ func (s *Server) passkeyBegin(_ http.ResponseWriter, r *http.Request) (any, erro
 
 func (s *Server) passkeyFinish(_ http.ResponseWriter, r *http.Request) (any, error) {
 	codes, err := s.Auth.FinishPasskey(session(r), r.URL.Query().Get("id"), r)
+	s.lockOrphan()
 	s.note(r, "", "Add passkey", "", err, "other devices were signed out")
 	return map[string]any{"recovery": codes}, err
 }

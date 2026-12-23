@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -62,5 +63,29 @@ func TestPassword(t *testing.T) {
 	h := hashPassword("some password")
 	if !checkPassword(h, "some password") || checkPassword(h, "Some password") || checkPassword("junk", "junk") {
 		t.Error("password check is wrong")
+	}
+}
+
+func TestPendingPasskeys(t *testing.T) {
+	a := &Auth{now: time.Now, pending: map[string]ceremony{}}
+	mine := a.remember(ceremony{kind: "confirm", session: 7})
+	login := a.remember(ceremony{kind: "login", from: "192.0.2.1"})
+	for range 5000 {
+		a.remember(ceremony{kind: "login", from: "192.0.2.66"})
+	}
+	if len(a.pending) != 2+maxPendingEach {
+		t.Errorf("%d are kept", len(a.pending))
+	}
+	if _, ok := a.take(login, "login", 0); !ok {
+		t.Error("another address pushed out a sign-in")
+	}
+	for i := range 2 * maxPending {
+		a.remember(ceremony{kind: "login", from: fmt.Sprint(i)})
+	}
+	if len(a.pending) > maxPending+1 {
+		t.Errorf("%d are kept", len(a.pending))
+	}
+	if _, ok := a.take(mine, "confirm", 7); !ok {
+		t.Error("sign-ins pushed out the owner's confirmation")
 	}
 }

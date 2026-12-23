@@ -24,7 +24,7 @@ restart and update what runs there, change its DNS names and blocking, change ne
 - An assistant that looks at your systems and suggests what to do, with a model at home or Claude, and an MCP server for
   other AI apps
 - Sign-in with a passkey, or with a password plus an authenticator app. It lasts a day, or until you close the browser
-- Credentials stored encrypted, and an activity log that shows tampering
+- Credentials stored encrypted, and an activity log that shows when an older entry was edited
 - 58 themes: nuclear, retro, cyberpunk, modern and more
 - Apps for Windows, Linux and Android, or install it from the browser
 
@@ -50,6 +50,9 @@ To use passkeys, give it a name with Procyon's own reverse proxy:
    DEN_HTTP: "1"                         # the proxy handles https
    DEN_TRUSTED_PROXIES: 172.16.0.0/12    # Docker's own networks, where the proxy's requests come from
    ```
+
+   Keep `127.0.0.1` there. If others can reach the port directly, they may be able to pass for any address, which weakens
+   the limit on wrong passwords and puts wrong addresses in the activity log.
 
 2. On Procyon's **Proxy** page, turn on HTTPS and add that hostname for port 8430.
 3. Point the name at the server in your router, Pi-hole or AdGuard Home.
