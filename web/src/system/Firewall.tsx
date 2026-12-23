@@ -5,12 +5,13 @@ import { ago, Button, Card, Dialog, Field, Note, Tag, useAction } from '../ui'
 import './Firewall.css'
 
 type List = { id: string; name: string; about: string; off?: boolean; nets: boolean; items: string[] }
+type Rule = { id: string; on: boolean; action: string; where: string; name: string; what: string }
 type View = {
-  ready: boolean; lists: List[]
+  ready: boolean; lists: List[]; rules: Rule[] | null; notes: string[]
   open: { id: string; left: number; text: string } | null
   last: { id: string; result: string; at: number; text: string } | null
 }
-type Change = { do: 'add' | 'remove'; list: string; address: string }
+type Change = { do: 'add' | 'remove'; list: string; address: string } | { do: 'on' | 'off'; rule: string }
 
 export const section: Section = { order: 35, shows: s => s.control && s.kind === 'opnsense', Component: Firewall }
 
@@ -24,7 +25,7 @@ const results: Record<string, string> = {
 function Firewall({ s }: { s: System }) {
   const [v, setV] = useState<View>()
   const [ends, setEnds] = useState(0) // when the firewall takes the open change back
-  const [ask, setAsk] = useState<{ change: Change; list: List }>()
+  const [ask, setAsk] = useState<{ change: Change; title: string; text: string; button: string }>()
   const [doing, setDoing] = useState('')
   const [last, setLast] = useState('') // the list of the last attempt, which shows its error
   const { busy, error, run, clear } = useAction()
@@ -37,7 +38,7 @@ function Firewall({ s }: { s: System }) {
   const open = () => { setLast(''); return run(async () => show(await api<View>('GET', at))) }
   const send = async (change: Change) => {
     setDoing('Making the change…')
-    setLast(change.list)
+    setLast('list' in change ? change.list : 'rules')
     const ok = await run(async () => show(await api<View>('POST', at, change)))
     setDoing('')
     if (ok) setAsk(undefined)
@@ -53,8 +54,8 @@ function Firewall({ s }: { s: System }) {
 
   if (!v) {
     return (
-      <Card title="Address lists">
-        <p>Add and remove addresses in the lists that your firewall rules use. This opens with your vault passphrase.</p>
+      <Card title="Rules and address lists">
+        <p>Turn rules on and off, and change the address lists that they use. This opens with your vault passphrase.</p>
         {error && <Note tone="bad">{error}</Note>}
         <Button look="main" icon="key" disabled={busy} onClick={open}>{busy ? 'Opening…' : 'Open'}</Button>
       </Card>
@@ -69,19 +70,37 @@ function Firewall({ s }: { s: System }) {
         <Note tone={v.last.result === 'damaged' ? 'bad' : 'warn'}>{results[v.last.result]}{v.last.text && ` It was: ${v.last.text}.`} <span className="m">{ago(v.last.at)}</span></Note>
       )}
       {!v.ready && <Note tone="bad">The undo helper on the firewall isn&apos;t ready, so nothing can be changed. Paste its commands again: they are under Controls.</Note>}
-      <Card title="Address lists" side={<Button icon="sync" disabled={busy} onClick={open}>Look again</Button>}>
-        <p>Your firewall rules use these lists. After each change you have 90 seconds to check that everything still works. If you don&apos;t keep the change, the firewall takes it back by itself.</p>
+      <Card title="Changes" side={<Button icon="sync" disabled={busy} onClick={open}>Look again</Button>}>
+        <p>After each change you have 90 seconds to check that everything still works. If you don&apos;t keep the change, the firewall takes it back by itself.</p>
+        {v.notes.length > 0 && <ul className="notes m">{v.notes.map(n => <li key={n}>{n}</li>)}</ul>}
         {v.lists.length === 0 && <p className="m">There are no lists of hosts or networks yet. Make one in OPNsense under Firewall → Aliases, and use it in a rule. OPNsense goes by the first rule that fits, so a rule that blocks belongs above the ones that allow.</p>}
       </Card>
+      {v.rules && (
+        <Rules rules={v.rules} locked={locked} doing={last === 'rules' && !ask ? doing : ''} error={last === 'rules' && !ask ? error : ''}
+          flip={r => {
+            clear()
+            setAsk({
+              title: `Turn ${r.on ? 'off' : 'on'} “${r.name}”?`,
+              text: `This rule ${r.action === 'pass' ? 'allows' : 'blocks'} ${r.what}, on ${r.where}. ${r.on ? 'Without it, the rules below it decide.' : 'It counts before the rules below it.'}`,
+              button: r.on ? 'Turn off' : 'Turn on', change: { do: r.on ? 'off' : 'on', rule: r.id },
+            })
+          }} />
+      )}
       {v.lists.map(l => (
         <OneList key={l.id} l={l} locked={locked} doing={last === l.id ? doing : ''} error={last === l.id && !ask ? error : ''} send={send}
-          remove={address => { clear(); setAsk({ list: l, change: { do: 'remove', list: l.id, address } }) }} />
+          remove={address => {
+            clear()
+            setAsk({
+              title: `Remove ${address}?`, button: 'Remove', change: { do: 'remove', list: l.id, address },
+              text: `Rules that use ${l.name} no longer apply to ${address}.${l.items.length === 1 ? ' The list is empty after this.' : ''}`,
+            })
+          }} />
       ))}
       {ask && (
-        <Dialog title={`Remove ${ask.change.address}?`} onClose={() => setAsk(undefined)}>
-          <p>Rules that use {ask.list.name} no longer apply to {ask.change.address}.{ask.list.items.length === 1 && ' The list is empty after this.'} The firewall takes this back after 90 seconds, unless you keep it.</p>
+        <Dialog title={ask.title} onClose={() => setAsk(undefined)}>
+          <p>{ask.text} The firewall takes this back after 90 seconds, unless you keep it.</p>
           {error && <Note tone="bad">{error}</Note>}
-          <div className="row"><Button look="danger" disabled={busy} onClick={() => send(ask.change)}>{doing || 'Remove'}</Button><Button onClick={() => setAsk(undefined)}>Cancel</Button></div>
+          <div className="row"><Button look="danger" disabled={busy} onClick={() => send(ask.change)}>{doing || ask.button}</Button><Button onClick={() => setAsk(undefined)}>Cancel</Button></div>
         </Dialog>
       )}
     </>
@@ -115,6 +134,37 @@ function Open({ text, ends, busy, doing, settle, look }: { text: string; ends: n
       </div>}
     </Card>
     </div>
+  )
+}
+
+function Rules({ rules, locked, doing, error, flip }: { rules: Rule[]; locked: boolean; doing: string; error: string; flip: (r: Rule) => void }) {
+  const [find, setFind] = useState('')
+  const [all, setAll] = useState(false)
+  const words = find.trim().toLowerCase()
+  const list = rules.filter(r => `${r.name} ${r.what} ${r.where} ${r.action}`.toLowerCase().includes(words))
+  return (
+    <Card title="Rules" side={`${rules.filter(r => r.on).length} of ${rules.length} on`} className="flush">
+      <div className="pad">
+        <p>These are the rules you made. The firewall goes by the first one that fits.</p>
+        {rules.length > 10 && <Field label="Find" type="search" value={find} onChange={e => setFind(e.target.value)} />}
+        {list.length === 0 && <p className="m">{rules.length ? 'Nothing matches.' : 'You have no rules of your own yet. Make them in OPNsense under Firewall → Rules.'}</p>}
+        {error && <Note tone="bad">{error}</Note>}
+        {doing && <p className="m" role="status">{doing}</p>}
+      </div>
+      {list.length > 0 && (
+        <table>
+          <thead><tr><th>Rule</th><th>State</th><th className="r">Actions</th></tr></thead>
+          <tbody>{list.slice(0, all ? undefined : shown).map(r => (
+            <tr key={r.id}>
+              <td><b className="fw-name">{r.name}</b><span className="m fw-what">{r.action === 'pass' ? 'Allows' : r.action === 'reject' ? 'Refuses' : 'Blocks'} {r.name === r.what ? 'this' : r.what} on {r.where}</span></td>
+              <td>{r.on ? <Tag tone="ok">On</Tag> : <Tag tone="idle">Off</Tag>}</td>
+              <td className="r fw-flip"><Button disabled={locked} aria-label={`Turn ${r.on ? 'off' : 'on'} ${r.name}`} onClick={() => flip(r)}>{r.on ? 'Turn off' : 'Turn on'}</Button></td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
+      {!all && list.length > shown && <div className="pad row"><Button onClick={() => setAll(true)}>Show all {list.length}</Button></div>}
+    </Card>
   )
 }
 
