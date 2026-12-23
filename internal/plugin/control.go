@@ -13,6 +13,9 @@ const (
 	Stop    = "stop" // for a VM, a clean shutdown
 	Restart = "restart"
 	Install = "update" // move to the newest version, see Control.Install
+	// For printers. Start and Stop resume and pause one.
+	Cancel   = "cancel"   // a print job
+	Identify = "identify" // blink or beep
 )
 
 // Control describes how a kind of system starts and stops its guests. It uses

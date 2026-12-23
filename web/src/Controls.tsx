@@ -6,6 +6,10 @@ type Words = { button: string; busy: string; icon: IconName }
 const machine = (g: Guest) => g.kind === 'vm' || g.kind === 'lxc'
 const words = (a: Action, g: Guest): Words =>
   a === 'update' ? { button: 'Update', busy: 'Updating', icon: 'up' }
+    : a === 'cancel' ? { button: 'Cancel job', busy: 'Cancelling', icon: 'bad' }
+    : a === 'identify' ? { button: 'Find it', busy: 'Calling it', icon: 'bulb' }
+    : g.kind === 'printer' && a === 'start' ? { button: 'Resume', busy: 'Resuming', icon: 'play' }
+    : g.kind === 'printer' && a === 'stop' ? { button: 'Pause', busy: 'Pausing', icon: 'idle' }
     : a === 'start' ? { button: 'Start', busy: 'Starting', icon: 'play' }
     : a === 'restart' ? { button: 'Restart', busy: 'Restarting', icon: 'sync' }
       : machine(g) ? { button: 'Shut down', busy: 'Shutting down', icon: 'stopped' }
@@ -36,18 +40,21 @@ export function GuestActions({ s, g, reload }: { s: System; g: Guest; reload: ()
         const { button, icon } = words(a, g)
         return (
           <Button key={a} icon={icon} disabled={busy} aria-label={`${button} ${g.name}`} title={button}
-            onClick={() => { clear(); if (a === 'start') void go(a); else setAsk(a) }}><span>{button}</span></Button>
+            onClick={() => { clear(); if (a === 'start' || a === 'identify') void go(a); else setAsk(a) }}><span>{button}</span></Button>
         )
       })}
       {error && !ask && <Note tone="bad">{error}</Note>}
       {ask && w && (
-        <Dialog title={`${w.button} ${g.name}?`} onClose={() => setAsk(undefined)}>
-          <p>{ask === 'stop'
+        <Dialog title={ask === 'cancel' ? 'Cancel this print job?' : `${w.button} ${g.name}?`} onClose={() => setAsk(undefined)}>
+          <p>{ask === 'cancel' ? `“${g.name}” leaves the queue. To print it later, send it again.`
+            : g.kind === 'printer' ? 'New jobs wait in the queue until you resume it. A page that is printing may still finish.'
+            : g.kind === 'game' ? `Ringtail stops the game server cleanly. Anyone playing on ${g.name} is disconnected${ask === 'stop' ? '' : ' until it is back'}.`
+            : ask === 'stop'
             ? `Anything that uses ${g.name} stops working until you start it again.`
             : `Anything that uses ${g.name} stops working until it is back.`}</p>
           {machine(g) && <p>{g.kind === 'vm' ? 'The system inside is asked to shut down cleanly. ' : ''}If this controller runs inside it, you lose this page too.</p>}
           {error && <Note tone="bad">{error}</Note>}
-          <div className="row"><Button look="danger" disabled={busy} onClick={() => go(ask)}>{w.button}</Button><Button onClick={() => setAsk(undefined)}>Cancel</Button></div>
+          <div className="row"><Button look="danger" disabled={busy} onClick={() => go(ask)}>{w.button}</Button><Button onClick={() => setAsk(undefined)}>{ask === 'cancel' ? 'Keep it' : 'Cancel'}</Button></div>
         </Dialog>
       )}
     </div>
@@ -69,6 +76,7 @@ export function Controls({ s, reload }: { s: System; reload: () => Promise<void>
   useEffect(() => { void run(async () => setKind((await api<Kind[]>('GET', '/kinds')).find(k => k.id === s.kind))) }, [s.kind]) // eslint-disable-line
   const c = kind?.control
   if (!c) return error ? <Note tone="bad">{error}</Note> : null
+  const secret = c.fields.some(f => f.secret)
   if (!c.does && !s.status.data?.guests?.length) return null
   const close = () => { setOpen(false); setSecrets({}); clear() }
   const save = async () => { await api('PUT', `/systems/${s.id}/control`, { secrets }); await reload(); close() }
@@ -77,10 +85,11 @@ export function Controls({ s, reload }: { s: System; reload: () => Promise<void>
       {!open && <>
         <p>{s.control
           ? `You can ${c.does ?? 'start, stop and restart things'} here. Each one is written to the activity log.`
-          : `${c.does ? c.does[0].toUpperCase() + c.does.slice(1) : 'Start, stop and restart what runs'} on ${s.name}. This needs a second credential, kept apart from the read-only one and locked with your vault passphrase.`}</p>
+          : c.does && !secret ? `Turn this on to ${c.does}. Your vault passphrase protects it.`
+            : `${c.does ? c.does[0].toUpperCase() + c.does.slice(1) : 'Start, stop and restart what runs'} on ${s.name}. This needs a second credential, kept apart from the read-only one and locked with your vault passphrase.`}</p>
         {error && <Note tone="bad">{error}</Note>}
         <div className="row">
-          <Button look={s.control ? undefined : 'main'} onClick={() => { clear(); setOpen(true) }}>{s.control ? 'Replace credential' : 'Turn on controls'}</Button>
+          <Button look={s.control ? undefined : 'main'} onClick={() => { clear(); setOpen(true) }}>{s.control ? secret ? 'Replace credential' : 'Change' : 'Turn on controls'}</Button>
           {s.control && <Button disabled={busy} onClick={() => run(async () => { await api('DELETE', `/systems/${s.id}/control`); await reload() })}>Turn off</Button>}
         </div>
       </>}
@@ -88,7 +97,7 @@ export function Controls({ s, reload }: { s: System; reload: () => Promise<void>
         <form onSubmit={form(save)}>
           <ol>{c.setup.map(x => <li key={x}>{x}</li>)}</ol>
           <CredentialFields fields={c.fields} values={secrets} change={setSecrets} />
-          <p className="m">The controller refuses credentials that can do more than it needs.</p>
+          {secret && <p className="m">The controller refuses credentials that can do more than it needs.</p>}
           {error && <Note tone="bad">{error}</Note>}
           <div className="row"><Button type="submit" look="main" disabled={busy}>{busy ? 'Checking…' : 'Turn on'}</Button><Button onClick={close}>Cancel</Button></div>
         </form>
