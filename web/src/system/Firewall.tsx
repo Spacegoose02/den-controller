@@ -95,7 +95,7 @@ function Firewall({ s }: { s: System }) {
             setAsk({
               title: `Turn ${r.on ? 'off' : 'on'} “${r.name}”?`,
               text: r.action === 'except' ? `This is an exception from your other port forwards: ${r.what}, on ${r.where}.`
-                : `It forwards ${r.what}, on ${r.where}. ${r.on ? 'Without it, nothing outside can reach that through this port.' : 'Anyone who can reach that address can then use it, unless a rule keeps them out.'}`,
+                : `It forwards ${r.what}, on ${r.where}. ${r.on ? 'Without it, nobody new can reach that through this port. Connections that are already open can go on.' : 'Anyone who can reach that address can then use it, unless a rule keeps them out.'}`,
               button: r.on ? 'Turn off' : 'Turn on', change: { do: r.on ? 'off' : 'on', forward: r.id },
             })
           }} />
