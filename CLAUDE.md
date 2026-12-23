@@ -23,6 +23,9 @@
   `internal/trial`, and the system itself must take it back unless the owner keeps it in time, also after a power cut.
   The helpers for that are in `internal/undo`. Prove a new kind of change on a test system with `internal/undo/lab`
   before it is switched on. Never try one on the owner's own.
+- Blocking devices: a plugin adds itself to `blockKinds`. It never lists wired devices to block, because one of them may
+  be the controller's own server. The Omada credential may change clients and nothing else: the owner decided against
+  one that can change networks.
 - AdGuard Home's control credential is its full login, because it has no other. The owner approved this exception for
   AdGuard Home only.
 - Logs hold other programs' secrets. Whatever shows or passes on a log gets it from `Systems.ReadLog`, which hides them

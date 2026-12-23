@@ -25,13 +25,16 @@ var Omada = Kind{
 		"Press the eye icon next to the app to see its client ID and client secret.",
 		"The address is the controller's own, usually with port 8043, or 443 on a hardware controller.",
 	},
-	Fields: []Field{
-		{Name: "clientId", Label: "Client ID", Help: "From the app's details"},
-		{Name: "clientSecret", Label: "Client secret", Help: "From the app's details", Secret: true},
-	},
+	Fields:   omadaFields,
 	ReadOnly: omadaReadOnly,
 	Fetch:    omadaFetch,
 	Updates:  omadaUpdates,
+	Control:  &omadaChanges,
+}
+
+var omadaFields = []Field{
+	{Name: "clientId", Label: "Client ID", Help: "From the app's details"},
+	{Name: "clientSecret", Label: "Client secret", Help: "From the app's details", Secret: true},
 }
 
 type omadaError struct {
@@ -169,11 +172,34 @@ func omadaPages[T any](ctx context.Context, c *Client, path string, size int) ([
 // documentation (RFC 7042).
 const omadaNobody = "00-00-5E-00-53-00"
 
-// omadaReadOnly asks for changes that can't happen, because they name nothing
-// or a device that doesn't exist. The controller checks the role first, so a
-// viewer hears "no permission", and anyone else hears what is wrong with the
-// request. An app can't read its own role. The probes cover each group of rights
-// that can disturb the network, because custom roles can have just one.
+// omadaMay asks for a change that can't happen, because it names nothing or a
+// device that doesn't exist. The controller checks the role first, so an app
+// without the right hears "no permission", and any other hears what is wrong
+// with the request. An app can't read its own role.
+func omadaMay(ctx context.Context, c *Client, path string) (bool, error) {
+	err := omadaCall(ctx, c, "POST", path, struct{}{}, nil)
+	switch n := omadaCode(err); {
+	case n == -1007: // no permission
+		return false, nil
+	case err == nil, n == -1001, n == -39006, n == -41002: // bad request, no such device, no such client
+		return true, nil
+	case n == 0: // no answer, rather than an answer we don't know
+		return false, err
+	}
+	return false, ErrUnverified
+}
+
+// omadaProbes covers each group of rights that can disturb the network, except
+// the one for clients, because custom roles can have just one.
+func omadaProbes(sites []omadaSite) []string {
+	probes := []string{"/sites", "/users"}
+	for _, x := range sites {
+		s := "/sites/" + url.PathEscape(x.ID)
+		probes = append(probes, s+"/lan-networks", s+"/wireless-network/wlans", s+"/devices/"+omadaNobody+"/reboot", s+"/hotspot/operators")
+	}
+	return probes
+}
+
 func omadaReadOnly(ctx context.Context, c *Client) error {
 	sites, err := omadaSites(ctx, c)
 	if err != nil {
@@ -182,23 +208,19 @@ func omadaReadOnly(ctx context.Context, c *Client) error {
 	if len(sites) == 0 {
 		return errors.New("this app can't see any sites: give it at least one in the Omada controller")
 	}
-	probes := []string{"/sites", "/users"}
+	probes := omadaProbes(sites)
 	for _, x := range sites {
-		s := "/sites/" + url.PathEscape(x.ID)
-		probes = append(probes, s+"/lan-networks", s+"/wireless-network/wlans",
-			s+"/devices/"+omadaNobody+"/reboot", s+"/clients/"+omadaNobody+"/block", s+"/hotspot/operators")
+		probes = append(probes, omadaClient(x.ID, omadaNobody)+"/block")
 	}
 	unsure := false
 	for _, p := range probes {
-		err := omadaCall(ctx, c, "POST", p, struct{}{}, nil)
-		switch n := omadaCode(err); {
-		case n == -1007: // no permission
-		case err == nil, n == -1001, n == -39006, n == -41002: // bad request, no such device, no such client
-			return fmt.Errorf("%w: its role is more than Viewer. Make an app with the role Viewer", ErrTooPowerful)
-		case n == 0: // no answer, rather than an answer we don't know
-			return err
-		default:
+		switch may, err := omadaMay(ctx, c, p); {
+		case errors.Is(err, ErrUnverified):
 			unsure = true
+		case err != nil:
+			return err
+		case may:
+			return fmt.Errorf("%w: its role is more than Viewer. Make an app with the role Viewer", ErrTooPowerful)
 		}
 	}
 	if unsure {

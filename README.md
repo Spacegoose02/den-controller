@@ -7,7 +7,7 @@ or a phone.
 
 It watches Unraid, Proxmox VE, Procyon, Ringtail, Technitium DNS, OPNsense, OpenWrt and Omada with read-only
 credentials, and AdGuard Home and printers with none. If you turn on controls for a system, it can also start, stop,
-restart and update what runs there, change its DNS names and blocking, or cancel print jobs.
+restart and update what runs there, change its DNS names and blocking, change network gear, or cancel print jobs.
 
 - Status, load, containers, virtual machines, disks and problems for every server on one page
 - Internet connections, networks, switch ports and Wi-Fi of your network gear
@@ -20,6 +20,7 @@ restart and update what runs there, change its DNS names and blocking, or cancel
 - Start, stop and restart containers, apps, virtual machines and game servers, with a question before anything goes down
 - A safe shutdown: game servers, virtual machines and containers, then the array, then the servers, by hand or in a power cut
 - Pause ad blocking, change local names, and block or allow domains on Technitium DNS and AdGuard Home, with undo
+- Block and unblock Wi-Fi devices on Omada
 - An assistant that looks at your systems and suggests what to do, with a model at home or Claude, and an MCP server for
   other AI apps
 - Sign-in with a passkey, or with a password plus an authenticator app. It lasts a day, or until you close the browser
@@ -141,8 +142,9 @@ own container either.
 
 ## Network gear
 
-The controller looks at network gear, and can change the [rules, port forwards and address lists of OPNsense](#changing-opnsense). Adding a system
-shows how to make its credential.
+The controller looks at network gear, and can change some of it: [OPNsense](#changing-opnsense),
+[OpenWrt switch ports](#changing-openwrt-switch-ports) and [who may use Omada's Wi-Fi](#blocking-wi-fi-devices-with-omada).
+Adding a system shows how to make its credential.
 
 | System | What it shows | Credential |
 |---|---|---|
@@ -211,6 +213,19 @@ sed -i '/den-switch/d' /etc/sysupgrade.conf
 uci delete rpcd.dencontrol; uci commit rpcd; service rpcd restart; sync
 ```
 
+### Blocking Wi-Fi devices with Omada
+
+With [controls](#controls) on, the Omada controller's page lists who is on your Wi-Fi, and who was in the last 30 days.
+You can block a device and let it back in. A block stays until you or somebody in Omada ends it.
+
+- The controller doesn't block the device you are using, or its own server, as far as it can recognize them by their
+  address. Through a proxy it needs `DEN_TRUSTED_PROXIES` for that. Without `DEN_URL` it may not know its own server's.
+- Devices behind a cable aren't listed, because they are often servers. One that was blocked in Omada is, so that you can
+  unblock it.
+- Phones can use a private Wi-Fi address. One that changes it comes back as a new device.
+- Turning Wi-Fi networks on and off isn't here. Omada has no right for only that, so the credential could change every
+  network setting. Switch ports aren't here either, because Omada can't take back a change that cuts it off.
+
 ## Logs
 
 The Logs page shows what a server, container or app writes down. It follows along live, finds text, and can show only
@@ -267,6 +282,7 @@ the read-only one, and the controller refuses one that can do much more than it 
 | OPNsense | An API key of a second user with **Den Controller: Undo** and **Firewall: Alias: Edit**. To also turn rules on and off it needs **Firewall: Rules**, and for port forwards **Firewall: NAT: Destination NAT**. For interfaces it needs both **Interfaces: VLAN** and **Interfaces: Assign network ports**. These allow more than the controller does, such as writing new rules, because OPNsense has nothing narrower. See [Changing OPNsense](#changing-opnsense) |
 | Ringtail | An API token that can control servers, best from a separate account with Operate access. It could also send console commands and make backups, because Ringtail has nothing narrower, but the controller doesn't do that |
 | OpenWrt | A login that can use only the undo helper, which changes VLANs and nothing else. The commands that make it are on the page. See [Changing OpenWrt switch ports](#changing-openwrt-switch-ports) |
+| Omada | An Open API app with a role that has **Modify** for Clients and nothing else. It could also rename devices or limit their speed, but the controller doesn't do that. See [Blocking Wi-Fi devices with Omada](#blocking-wi-fi-devices-with-omada) |
 | Printers | No credential, only a name to show the printer. Cancel jobs, and on printers that support it, pause, resume, and blink or beep |
 | Technitium DNS | A token whose user may change Allowed, Blocked, Cache, the zones you choose and, for pausing, Settings |
 | AdGuard Home | Its full login, because it has no other kind |
