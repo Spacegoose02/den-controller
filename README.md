@@ -135,6 +135,7 @@ shows how to make its credential.
 
 With [controls](#controls) on, the firewall's page can add addresses to its lists and remove them. OPNsense calls such a
 list an alias, and the controller shows those of the types Host(s) and Network(s). Rules that use a list follow it.
+OPNsense goes by the first rule that fits, so a rule that blocks a list belongs above the ones that allow everything.
 
 A change to a firewall can cut everybody off, the controller included, and OPNsense has no undo for that. So the setup
 puts a small helper on the firewall, and every change goes like this:

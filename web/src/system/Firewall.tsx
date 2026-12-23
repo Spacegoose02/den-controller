@@ -71,7 +71,7 @@ function Firewall({ s }: { s: System }) {
       {!v.ready && <Note tone="bad">The undo helper on the firewall isn&apos;t ready, so nothing can be changed. Paste its commands again: they are under Controls.</Note>}
       <Card title="Address lists" side={<Button icon="sync" disabled={busy} onClick={open}>Look again</Button>}>
         <p>Your firewall rules use these lists. After each change you have 90 seconds to check that everything still works. If you don&apos;t keep the change, the firewall takes it back by itself.</p>
-        {v.lists.length === 0 && <p className="m">There are no lists of hosts or networks yet. Make one in OPNsense under Firewall → Aliases, and use it in a rule.</p>}
+        {v.lists.length === 0 && <p className="m">There are no lists of hosts or networks yet. Make one in OPNsense under Firewall → Aliases, and use it in a rule. OPNsense goes by the first rule that fits, so a rule that blocks belongs above the ones that allow.</p>}
       </Card>
       {v.lists.map(l => (
         <OneList key={l.id} l={l} locked={locked} doing={last === l.id ? doing : ''} error={last === l.id && !ask ? error : ''} send={send}

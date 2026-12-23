@@ -274,7 +274,7 @@ def evidence():
     with open(name, "w") as f:
         f.write(fw("""date; sysctl kern.boottime; flock -n -s /var/run/booting true || echo BOOTING; ps axww | grep -E 'rc[.]|configd|flock'
 echo '--- loaded'; pfctl -sr; echo '--- written'; ls -l /tmp/rules*; cat /tmp/rules.error; grep -n 'lab:' /tmp/rules.debug /conf/config.xml
-echo '--- states'; pfctl -ss | head -40; echo '--- logs'; tail -n 80 /var/log/configd/latest.log /var/log/system/latest.log /var/log/filter/latest.log""", check=False))
+echo '--- states'; pfctl -ss | head -40; echo '--- logs'; tail -n 80 /var/log/configd/latest.log /var/log/system/latest.log /var/log/filter/latest.log""".replace("\n", "; "), check=False))  # csh can't quote a new line
     return name
 
 
@@ -335,9 +335,21 @@ def clean():
     api("firewall/filter/apply", {})
 
 
+def allow_last():
+    """The first rule that fits wins, and rules with the same number come in any order. So move the one that allows everything down."""
+    for r in api("firewall/filter/searchRule")["rows"]:
+        if r["description"].startswith("Default allow"):
+            a = api(f"firewall/filter/setRule/{r['uuid']}", {"rule": {"sequence": "1000"}})
+            assert isinstance(a, dict) and a.get("result") == "saved", f"moving {r['description']}: {a}"
+    api("firewall/filter/apply", {})
+    order = [line for line in fw("pfctl -sr").splitlines() if "vtnet0" in line and " quick " in line]
+    print("last rule for the inside:", order[-1] if order else "none")
+
+
 def test(times):
     outside()
     clean()
+    allow_last()
     bad = 0
     for n in range(times):
         for f in (test_rights, test_own_access, test_everyone, test_silence, test_undo, test_keep, test_damaged, test_keep_crash, test_restart):
