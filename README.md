@@ -203,6 +203,10 @@ with the next one, and if the power returns, the rest stays on. A UPS that can't
 - The network switch needs battery power too.
 - Give shutdown access an IP address, because names may stop working during a shutdown.
 
+**Alerts.** Your phone hears how a shutdown ended, when one begins in a power cut, and when shutdown access stops working.
+What a shutdown takes down stays quiet until it is back, or for 12 hours at most. Then you hear about it if it is still
+down. The controller can't send anything while its own server is off.
+
 A server that carries the controller's own server as a virtual machine is left out, if that virtual machine has the
 server's name.
 

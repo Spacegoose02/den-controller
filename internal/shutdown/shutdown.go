@@ -65,6 +65,9 @@ type Manager struct {
 	shell Shell
 	root  context.Context
 
+	// Alerts may be nil. Set it before the first run and before Watch.
+	Alerts Alerts
+
 	// Tests change these, so that they don't have to wait.
 	alive  func(ctx context.Context, addr string) bool
 	offFor time.Duration // the longest a server may take to go down
@@ -74,6 +77,10 @@ type Manager struct {
 	active *Run
 	cancel context.CancelCauseFunc
 	watch  watch
+	cut    []string // runs that ended with the last controller, to report
+
+	quietMu sync.Mutex
+	quiet   map[string]*hush // by system
 }
 
 // Target is one machine that can be shut down.
@@ -144,7 +151,7 @@ func bad(f string, a ...any) error { return systems.InputError{Err: fmt.Errorf(f
 // New loads what is stored. It starts watching the UPS only through Watch.
 func New(ctx context.Context, d *sql.DB, v *vault.Vault, sys *systems.Manager, al *audit.Log, sh Shell) (*Manager, error) {
 	m := &Manager{db: d, vault: v, sys: sys, audit: al, shell: sh, root: ctx, alive: alive, offFor: 15 * time.Minute, offGap: 5 * time.Second}
-	return m, m.recover()
+	return m, errors.Join(m.loadQuiet(), m.recover())
 }
 
 func (m *Manager) Settings() (Settings, error) {

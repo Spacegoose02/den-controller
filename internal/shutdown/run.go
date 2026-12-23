@@ -122,6 +122,7 @@ func (m *Manager) recover() error {
 		switch r.State {
 		case "running":
 			r.State, r.Message = "failed", "The controller stopped during this run. Check what is still on"
+			m.cut = append(m.cut, r.Title+" didn't finish. "+r.Message)
 		case "handed":
 			r.State, r.Message = "done", r.Message+". The controller has started again since"
 		default:
@@ -189,7 +190,7 @@ func (m *Manager) begin(r *Run, f func(context.Context, *Run) error) error {
 	// systems.Wait covers this, so the end is stored before the database closes.
 	if !m.sys.Go(func() {
 		defer cancel(nil)
-		m.end(ctx, r, f(ctx, r))
+		m.end(ctx, r, m.quietly(ctx, r, f))
 	}) {
 		m.active, m.cancel = nil, nil // the next start marks the stored run as cut off
 		return bad("the controller is stopping")
@@ -231,6 +232,7 @@ func (m *Manager) end(ctx context.Context, r *Run, err error) {
 		err = errStopped
 	}
 	m.note(done.Actor, done.ip, "End: "+done.Title, "", err, done.Message)
+	m.report(done, cause)
 }
 
 // Stop ends the run before its next step.
@@ -454,6 +456,9 @@ func (m *Manager) array(ctx context.Context, r *Run, i int, h *systems.Held, act
 			}
 		})
 	}
+	if s.Last && action == plugin.Stop {
+		m.tell("warn", "The controller stops now, together with the array on "+h.Name()+". No alerts reach you until it is back")
+	}
 	err := h.Array(ctx, action)
 	if s.Last && action == plugin.Stop && m.root.Err() == nil {
 		// Still here, so the result is known after all.
@@ -477,6 +482,9 @@ func (m *Manager) off(ctx context.Context, r *Run, i int, t Target, hurry func()
 			r.Steps[i].State = "handed"
 			r.Message = t.Name + " was told to shut down, and the controller goes with it"
 		})
+	}
+	if last {
+		m.tell("warn", t.Name+" shuts down now, and the controller goes with it. No alerts reach you until it is back")
 	}
 	m.note(r.Actor, r.ip, "Send shutdown command", t.Name, nil, "")
 	sctx, cancel := context.WithTimeout(ctx, 30*time.Second)

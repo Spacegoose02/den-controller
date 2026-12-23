@@ -30,6 +30,9 @@ func (m *Manager) Hold(id string) (*Held, error) {
 	return &Held{m, k, s, c}, nil
 }
 
+// Name is the system's name.
+func (h *Held) Name() string { return h.s.Name }
+
 // client is a new one each time, because actions change its time limit.
 func (h *Held) client(limit time.Duration) *plugin.Client {
 	c := &plugin.Client{Base: h.c.Base, Secret: h.c.Secret, HTTP: plugin.NewHTTP(h.s.pin)}
