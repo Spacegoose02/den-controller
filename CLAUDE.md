@@ -11,6 +11,11 @@
   Actions that take something down ask first in the web app.
 - A plugin's `Updates` only looks. When a system can't tell something, add a note, so an empty list never passes for "up
   to date". Update IDs match guest IDs, so that installing can be added as a control later.
+- Report a problem with `Snapshot.Report` and what it is about, so that the owner can choose whether it reaches the phone.
+  Put names in as strings and readings as numbers: the names make the issue's key, which must stay the same while the
+  numbers change. Say what a system can't tell in `Notes`. Slow reads, or ones that wake disks, go in a plugin's `Disks`.
+- `s.Health.Event` sends a one-time alert to the phone, and `s.Health.Mute` keeps a system quiet while it is down on
+  purpose. Read `s.Health` when a request or check runs, not in `feature`.
 - Vault groups: "always" holds read-only credentials and opens with the key file. "locked" needs the passphrase and is
   for anything that can change a system. Never put a powerful credential in "always".
 - Every route in `internal/api` names the sign-in level it needs. Sensitive ones use `confirmed`. Record changes in the

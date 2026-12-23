@@ -6,6 +6,8 @@ It watches Unraid, Proxmox VE and Procyon servers with read-only credentials. If
 can also start, stop and restart what runs there.
 
 - Status, load, containers, virtual machines, disks and problems for every server on one page
+- Alerts on your phone for a server that is down, a failing disk, high temperatures, full storage or a power cut
+- History of load, temperatures, storage and UPS status, for a day up to a year
 - Every available update in one place: servers, packages, containers, apps and plugins
 - Start, stop and restart containers, apps and virtual machines, with a question before anything goes down
 - Sign-in with a passkey, or with a password plus an authenticator app
@@ -83,6 +85,31 @@ anything. Each system reports what it knows, and the page says what a system cou
 For Unraid itself, the controller asks Unraid's release server (`releases.unraid.net`) and sends only the installed
 version.
 
+## Health and alerts
+
+The Health page shows every system's state, its open alerts and its history. Systems are checked every 30 seconds. The
+controller keeps five-minute readings for a week and hourly ones for a year.
+
+| System | Disk health | Temperatures | UPS |
+|---|---|---|---|
+| Unraid | Array errors, and the SMART warnings in Unraid's own notifications. Archive one in Unraid to clear it here | Disks. Processor with Unraid API 4.37.6 or newer | Yes, if Unraid's UPS settings are on |
+| Procyon | SMART and the pool | Disks | Yes |
+| Proxmox VE | SMART every 6 hours, because reading it wakes a sleeping disk. ZFS pools at every check | Not reported by Proxmox | Not reported by Proxmox |
+
+To get alerts on your phone, open **Health → Notifications**. There are two ways, and you can use both:
+
+- **Your browser or the app.** Open the controller on the phone, over https with a certificate the phone trusts, and turn
+  notifications on. On an iPhone, add the controller to the Home Screen first. Messages are encrypted for that one
+  device, so Google, Apple or Mozilla, who deliver them, can't read them.
+- **[ntfy](https://ntfy.sh)**, on the public server or your own. The ntfy server can read the messages, so there is a
+  setting that leaves out names and details.
+
+The phone can be anywhere, but the controller needs to reach the internet to send. It can't tell you that its own server
+is down, or that your internet connection is: those alerts arrive once it is back.
+
+A problem has to show in two checks before it becomes an alert, except for a power cut. You choose what reaches the
+phone, and can snooze an alert or mute a system while you work on it.
+
 ## Controls
 
 Controls are off until you turn them on for a system, on that system's page. They use a second credential, apart from
@@ -127,6 +154,7 @@ DEN_DATA=./data DEN_KEYS=./keys DEN_HTTP=1 DEN_URL=http://localhost:8420 go run 
 
 - `internal/plugin`: one file for each type of system
 - `internal/systems`: polling and stored systems
+- `internal/health`: history, alerts and phone notifications
 - `internal/auth`, `internal/vault`, `internal/audit`: sign-in, encrypted credentials, activity log
 - `internal/sshx`: the SSH client. It connects only to a server whose host key the caller already trusts
 - `internal/api`: every route, with the level of sign-in it needs

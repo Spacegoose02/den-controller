@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -202,6 +204,85 @@ type unraidDisk struct {
 	IsSpinning          *bool
 }
 
+type unraidAlert struct{ Title, Subject, Description string }
+
+// smart adds an issue for each of Unraid's own SMART notices.
+func (s *Snapshot) smart(list []unraidAlert, level string) {
+	for _, n := range list {
+		if !strings.Contains(strings.ToUpper(n.Title+" "+n.Subject), "SMART") {
+			continue
+		}
+		// Such as "Unraid Disk 1 SMART health [197]" and "Warning [TOWER] - current pending sector is 2".
+		text := n.Subject
+		if _, after, ok := strings.Cut(text, "] - "); ok {
+			text = after
+		}
+		text = short(strings.TrimPrefix(n.Title, "Unraid ") + ": " + text)
+		i := Issue{Level: level, About: AboutDisk, Key: "smart|" + n.Title, Text: text}
+		if !slices.ContainsFunc(s.Issues, func(x Issue) bool { return x.Key == i.Key }) {
+			s.Issues = append(s.Issues, i)
+		}
+	}
+}
+
+type unraidSensor struct {
+	Name, Type string
+	Current    struct {
+		Value float64
+		Unit  string
+	}
+}
+
+// unraidCPU picks the processor's temperature in °C, or 0. Unraid labels only
+// Intel's package sensor, so AMD's is found by its name.
+func unraidCPU(list []unraidSensor) int {
+	pick := func(is func(unraidSensor) bool) (top float64) {
+		for _, x := range list {
+			v := x.Current.Value
+			switch x.Current.Unit {
+			case "FAHRENHEIT":
+				v = (v - 32) / 1.8
+			case "KELVIN":
+				v -= 273.15
+			case "RANKINE":
+				v = v/1.8 - 273.15
+			}
+			// Unconnected sensors show nonsense such as 127 or -40.
+			if is(x) && v < 125 {
+				top = max(top, v)
+			}
+		}
+		return top
+	}
+	for _, is := range []func(unraidSensor) bool{
+		func(x unraidSensor) bool { return x.Type == "CPU_PACKAGE" },
+		func(x unraidSensor) bool { return strings.Contains(x.Name, "Tctl") || strings.Contains(x.Name, "Tdie") },
+		func(x unraidSensor) bool { return x.Type == "CPU_CORE" },
+	} {
+		if t := pick(is); t > 0 {
+			return int(math.Round(t))
+		}
+	}
+	return 0
+}
+
+// apiAtLeast compares a version such as 4.37.6 or 4.38.0+abc.
+func apiAtLeast(v string, want ...int) bool {
+	parts := strings.FieldsFunc(v, func(r rune) bool { return r == '.' || r == '+' || r == '-' })
+	for i, w := range want {
+		if i >= len(parts) {
+			return false
+		}
+		n, err := strconv.Atoi(parts[i])
+		if err != nil || n < w {
+			return false
+		} else if n > w {
+			return true
+		}
+	}
+	return true
+}
+
 // unraidUPS splits a status into apcupsd's words. Unraid passes on what apcupsd
 // says, but its API describes "On Battery" and the like, so both are read. On
 // its own, "Low Battery" doesn't say that the power is out.
@@ -214,12 +295,12 @@ func unraidFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 	var info struct {
 		Info struct {
 			OS       struct{ Hostname, Uptime string }
-			Versions struct{ Core struct{ Unraid string } }
+			Versions struct{ Core struct{ Unraid, API string } }
 		}
 	}
 	// This one has to work. The rest are asked separately, so a feature that is
 	// off or unknown to this version doesn't hide everything else.
-	if err := unraidQuery(ctx, c, `{info{os{hostname uptime} versions{core{unraid}}}}`, &info); err != nil {
+	if err := unraidQuery(ctx, c, `{info{os{hostname uptime} versions{core{unraid api}}}}`, &info); err != nil {
 		return nil, err
 	}
 	s.Version = info.Info.Versions.Core.Unraid
@@ -243,6 +324,20 @@ func unraidFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 		if met.Metrics.Memory != nil {
 			n.Memory = met.Metrics.Memory.PercentTotal
 		}
+	}
+
+	if apiAtLeast(info.Info.Versions.Core.API, 4, 37, 6) {
+		var heat struct {
+			Metrics struct {
+				Temperature *struct{ Sensors []unraidSensor }
+			}
+		}
+		if unraidQuery(ctx, c, `{metrics{temperature{sensors{name type current{value unit}}}}}`, &heat) == nil && heat.Metrics.Temperature != nil {
+			n.Temp = unraidCPU(heat.Metrics.Temperature.Sensors)
+			s.Hot("The processor", n.Temp, cpuWarm, cpuHot)
+		}
+	} else {
+		s.Notes = append(s.Notes, "The processor's temperature needs Unraid API 4.37.6 or newer. Reading it from an older one can keep disks from sleeping.")
 	}
 
 	var arr struct {
@@ -271,7 +366,7 @@ func unraidFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 			s.Warn("The array is stopped")
 		default:
 			as = "bad"
-			s.Bad("The array reports: %s", strings.ToLower(strings.ReplaceAll(a.State, "_", " ")))
+			s.Report(AboutDisk, "bad", "The array reports: %s", strings.ToLower(strings.ReplaceAll(a.State, "_", " ")))
 		}
 		if a.ParityCheckStatus.Running {
 			state += fmt.Sprintf(", parity check %d%%", a.ParityCheckStatus.Progress)
@@ -295,20 +390,16 @@ func unraidFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 				if crit <= 0 {
 					crit = 60
 				}
-				if d.Temp >= crit {
-					x.State = "bad"
-					s.Bad("Disk %s is at %d °C", d.Name, d.Temp)
-				} else if d.Temp >= hot {
-					x.State = "warn"
-					s.Warn("Disk %s is at %d °C", d.Name, d.Temp)
+				if l := s.Hot("Disk "+d.Name, d.Temp, hot, crit); l != "" {
+					x.State = l
 				}
 				if d.NumErrors > 0 {
 					x.State, x.Detail = "bad", fmt.Sprintf("%.0f errors", float64(d.NumErrors))
-					s.Bad("Disk %s has %.0f errors", d.Name, float64(d.NumErrors))
+					s.Report(AboutDisk, "bad", "Disk %s has %.0f errors", d.Name, float64(d.NumErrors))
 				}
 				if d.Status != "" && d.Status != "DISK_OK" {
 					x.State, x.Detail = "bad", strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(d.Status, "DISK_"), "_", " "))
-					s.Bad("Disk %s has a problem (%s)", d.Name, x.Detail)
+					s.Report(AboutDisk, "bad", "Disk %s has a problem (%s)", d.Name, x.Detail)
 				}
 				s.Stores = append(s.Stores, x)
 			}
@@ -346,7 +437,7 @@ func unraidFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 			g.State, g.Actions = "running", can(g.Name, Stop, Restart)
 			if strings.Contains(x.Status, "(unhealthy)") {
 				g.State = "problem"
-				s.Warn("Container %s is unhealthy", g.Name)
+				s.Report(AboutGuest, "warn", "Container %s is unhealthy", g.Name)
 			}
 		case "PAUSED":
 			g.State, g.Actions = "paused", nil
@@ -370,10 +461,23 @@ func unraidFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 				g.State, g.Actions = "paused", nil
 			case "CRASHED":
 				g.State = "problem"
-				s.Bad("VM %s crashed", v.Name)
+				s.Report(AboutGuest, "bad", "VM %s crashed", v.Name)
 			}
 			s.Guests = append(s.Guests, g)
 		}
+	}
+
+	// Unraid checks SMART itself, without waking disks, and leaves a notice when
+	// a value gets worse. Archiving the notice in Unraid clears the issue here.
+	var notices struct {
+		Notifications struct{ List []unraidAlert }
+	}
+	for _, level := range []string{"ALERT", "WARNING"} {
+		if err := unraidQuery(ctx, c, `{notifications{list(filter:{type:UNREAD,importance:`+level+`,offset:0,limit:100}){title subject description}}}`, &notices); err != nil {
+			s.Notes = append(s.Notes, "Unraid didn't return its notifications, so SMART warnings from its own disk checks aren't shown.")
+			break
+		}
+		s.smart(notices.Notifications.List, map[string]string{"ALERT": "bad", "WARNING": "warn"}[level])
 	}
 
 	var ups struct {

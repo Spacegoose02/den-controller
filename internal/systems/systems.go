@@ -410,6 +410,7 @@ func (m *Manager) poll(ctx context.Context, s System, r *running) {
 	t := time.NewTicker(every)
 	defer t.Stop()
 	fails := 0
+	var disks slow
 	for {
 		m.mu.Lock()
 		r.begun++
@@ -417,6 +418,9 @@ func (m *Manager) poll(ctx context.Context, s System, r *running) {
 		tctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 		data, err := k.Fetch(tctx, c)
 		cancel()
+		if err == nil && k.Disks != nil {
+			disks.add(ctx, k, c, data)
+		}
 		if ctx.Err() != nil {
 			return
 		}
@@ -435,6 +439,37 @@ func (m *Manager) poll(ctx context.Context, s System, r *running) {
 		case <-t.C:
 		case <-r.poke:
 		}
+	}
+}
+
+const (
+	disksEvery = 6 * time.Hour // reading can wake sleeping disks
+	disksRetry = 30 * time.Minute
+)
+
+// slow keeps what Kind.Disks last read, to add to every new snapshot.
+type slow struct {
+	next time.Time
+	data plugin.Snapshot
+	err  error
+}
+
+func (d *slow) add(ctx context.Context, k plugin.Kind, c *plugin.Client, to *plugin.Snapshot) {
+	if !time.Now().Before(d.next) {
+		tctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		defer cancel()
+		var got *plugin.Snapshot
+		if got, d.err = k.Disks(tctx, c, to); d.err == nil {
+			d.data, d.next = *got, time.Now().Add(disksEvery)
+		} else {
+			d.next = time.Now().Add(disksRetry)
+		}
+	}
+	to.Stores = append(to.Stores, d.data.Stores...)
+	to.Issues = append(to.Issues, d.data.Issues...)
+	to.Notes = append(to.Notes, d.data.Notes...)
+	if d.err != nil {
+		to.Notes = append(to.Notes, "Couldn't read disk health: "+d.err.Error()+".")
 	}
 }
 

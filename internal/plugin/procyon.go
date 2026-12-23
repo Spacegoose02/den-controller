@@ -260,7 +260,7 @@ func procyonFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 				g.Actions = can(v.Name, Start)
 			case "crashed":
 				g.State, g.Actions = "problem", can(v.Name, Start)
-				s.Bad("VM %s crashed", v.Name)
+				s.Report(AboutGuest, "bad", "VM %s crashed", v.Name)
 			case "paused", "pmsuspended":
 				g.State = "paused"
 			}
@@ -328,7 +328,7 @@ func procyonFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 	// Procyon's own Doctor already checks disks, space, backups and more, so
 	// its findings are used instead of judging the same things twice.
 	var doc struct {
-		Results []struct{ Title, Status, Summary, Dismissed string }
+		Results []struct{ ID, Title, Status, Summary, Dismissed string }
 	}
 	if err := procyonTool(ctx, c, "doctor_check", &doc); err != nil {
 		missing = append(missing, "health checks")
@@ -341,12 +341,12 @@ func procyonFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 		if r.Summary != "" {
 			text += ": " + r.Summary
 		}
-		switch {
-		case r.Dismissed != "":
-		case r.Status == "fail":
-			s.Bad("%s", text)
-		case r.Status == "warn":
-			s.Warn("%s", text)
+		i := Issue{Level: "warn", Text: text, About: procyonAbout(r.ID), Key: "doctor|" + r.ID + r.Title}
+		if r.Status == "fail" {
+			i.Level = "bad"
+		}
+		if r.Dismissed == "" && (r.Status == "fail" || r.Status == "warn") {
+			s.Issues = append(s.Issues, i)
 		}
 	}
 
@@ -377,9 +377,26 @@ func procyonFetch(ctx context.Context, c *Client) (*Snapshot, error) {
 	if len(missing) > 0 {
 		s.Warn("Procyon didn't return %s", strings.Join(missing, ", "))
 	}
+	s.Notes = append(s.Notes, "Procyon doesn't report the processor's temperature.")
 	s.Nodes = []Node{n}
 	s.Summary = s.count("app", "apps")
 	return s, nil
+}
+
+// procyonAbout sorts the Doctor's findings by the start of their IDs.
+func procyonAbout(id string) string {
+	id, _, _ = strings.Cut(id, ":")
+	switch id {
+	case "smart", "pool", "pool-disks", "pool-rebuild", "parity":
+		return AboutDisk
+	case "disk-space":
+		return AboutSpace
+	case "ups":
+		return AboutUPS
+	case "app":
+		return AboutGuest
+	}
+	return AboutOther
 }
 
 func health(x *Store, h *procyonHealth) {
