@@ -26,6 +26,8 @@
 - Blocking devices: a plugin adds itself to `blockKinds`. It never lists wired devices to block, because one of them may
   be the controller's own server. The Omada credential may change clients and nothing else: the owner decided against
   one that can change networks.
+- `Control.Auto` makes a control credential with an administrator's login. Use that login once, sign it out, and never
+  store or log it. What it makes must pass the plugin's own `Check`.
 - AdGuard Home's control credential is its full login, because it has no other. The owner approved this exception for
   AdGuard Home only.
 - Logs hold other programs' secrets. Whatever shows or passes on a log gets it from `Systems.ReadLog`, which hides them

@@ -120,10 +120,10 @@ export type Update = {
 export type SystemUpdates = {
   id: string; name: string; kindName: string; url: string; busy: boolean; error?: string; goodAt?: number; items: Update[]; notes: string[]; control: boolean; jobs?: Job[]; installNote?: string
 }
-export type CredentialField = { name: string; label: string; help: string; secret: boolean }
+export type CredentialField = { name: string; label: string; help: string; secret: boolean; optional?: boolean }
 export type Kind = {
   id: string; name: string; example: string; setup: string[]; script?: string
-  fields: CredentialField[]; control: { does?: string; setup: string[]; script?: string; fields: CredentialField[] } | null
+  fields: CredentialField[]; control: { does?: string; setup: string[]; script?: string; fields: CredentialField[]; auto?: { text: string; fields: CredentialField[] } } | null
 }
 export type Cert = { fingerprint: string; subject: string; expires: number; trusted: boolean }
 export type Account = {

@@ -31,13 +31,14 @@ var Technitium = Kind{
 		Does: "pause blocking, change local names, and block or allow domains",
 		Setup: []string{
 			"In Technitium, add a second user named den-change, also without groups.",
-			"Open Administration → Permissions. For Allowed, Blocked and Cache, add that user with View, Modify and Delete.",
-			"To pause blocking from here, add it to Settings with View and Modify. Technitium has nothing narrower, so this token could change other settings too. Leave it out if you don't need the pause.",
-			"To change local names, open each zone's Options → Permissions and add the user with View, Modify and Delete.",
-			"Create a token for that user under Administration → Sessions.",
+			"Open Administration → Permissions and click Allowed. Under Add User, pick den-change. Technitium adds it with nothing ticked, so tick View, Modify and Delete, then Save. Do the same for Blocked and Cache.",
+			"To pause blocking from here, add it to Settings too, with only View and Modify. Technitium has nothing narrower, so this token could change other settings too. Leave it out if you don't need the pause.",
+			"To change local names, open each zone, choose Options → Permissions, and add den-change with View, Modify and Delete ticked.",
+			"Open Administration → Sessions and choose Create Token. Change the user name from admin to den-change.",
 		},
 		Fields: []Field{{Name: "token", Label: "API token", Help: "64 letters and digits", Secret: true}},
 		Check:  technitiumCheck,
+		Auto:   technitiumAuto,
 	},
 	ReadOnly: technitiumReadOnly,
 	Fetch:    technitiumFetch,
@@ -82,6 +83,8 @@ func technitiumError(b []byte) error {
 		return nil
 	case r.Status == "invalid-token":
 		return ErrAuth
+	case r.Status == "2fa-required":
+		return errors.New("this account needs its authenticator code too")
 	case strings.HasPrefix(r.ErrorMessage, "Access was denied"):
 		return errDenied
 	}
@@ -91,7 +94,8 @@ func technitiumError(b []byte) error {
 type technitiumRight struct{ CanView, CanModify, CanDelete bool }
 
 type technitiumSession struct {
-	Info struct {
+	Username string
+	Info     struct {
 		Version         string
 		Uptimestamp     time.Time
 		DNSServerDomain string
@@ -192,7 +196,7 @@ func technitiumCheck(ctx context.Context, c *Client) error {
 	for name, p := range s.Info.Permissions {
 		most := technitiumMost[name]
 		if p.CanModify && !most.CanModify || p.CanDelete && !most.CanDelete {
-			return fmt.Errorf("%w: its user has too many rights on %s", ErrTooMuch, name)
+			return fmt.Errorf("%w: its user, %s, has too many rights on %s. Use a token made for den-change", ErrTooMuch, s.Username, name)
 		}
 		able = able || p.CanModify || p.CanDelete
 	}
@@ -203,12 +207,24 @@ func technitiumCheck(ctx context.Context, c *Client) error {
 	if err != nil {
 		return err
 	}
+	var unsure error
 	for _, z := range zones {
-		if change, _, err := technitiumMay(ctx, c, z.Name); err == nil && change {
+		change, _, err := technitiumMay(ctx, c, z.Name)
+		if change {
 			return nil
 		}
+		if err != nil {
+			unsure = fmt.Errorf("%w (zone %s: %v)", ErrUnverified, z.Name, err)
+		}
 	}
-	return fmt.Errorf("%w: its user may only look", ErrReadOnly)
+	if unsure != nil {
+		return unsure
+	}
+	if s.Username != technitiumUser {
+		return fmt.Errorf("%w: it belongs to the user %s, who may only look. Make a token for den-change instead", ErrReadOnly, s.Username)
+	}
+	return fmt.Errorf("%w: den-change has no rights yet. In Technitium, open Administration → Permissions → Allowed, add den-change, tick View, Modify and Delete, and click Save. "+
+		"Do the same for Blocked and Cache. This token then works", ErrReadOnly)
 }
 
 type technitiumStats struct {

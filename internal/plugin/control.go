@@ -28,6 +28,8 @@ type Control struct {
 	// Script holds commands to paste, when a step asks for that.
 	Script string  `json:"script,omitempty"`
 	Fields []Field `json:"fields"`
+	// Auto is nil when the credential can only be made by hand.
+	Auto *AutoControl `json:"auto,omitempty"`
 	// Check accepts only a credential that can do little more than Act needs.
 	Check func(context.Context, *Client) error `json:"-"`
 	// Act runs an action on the guest with this ID and waits for the result. It
@@ -42,6 +44,17 @@ type Control struct {
 	Installs []string                                              `json:"-"`
 	// InstallNote says what happens when an update goes wrong.
 	InstallNote string `json:"-"`
+}
+
+// AutoControl makes the control credential for the owner, with a login that is
+// used once and never stored.
+type AutoControl struct {
+	Text   string  `json:"text"`
+	Fields []Field `json:"fields"`
+	// Do returns the values for Control.Fields, and what it set up in a few
+	// words. The client's secrets are the login. When it fails, it removes the
+	// user and token that it made.
+	Do func(context.Context, *Client) (secrets map[string]string, did string, err error) `json:"-"`
 }
 
 // ArrayControl starts and stops a storage array.

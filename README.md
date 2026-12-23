@@ -381,6 +381,10 @@ names (A, AAAA and CNAME), block or allow domains, and clear the cache. It opens
 - It won't change or block the name in `DEN_URL`, so a mistake can't lock you out of the controller.
 - It never changes upstream servers, DHCP or other settings.
 
+**Turning on controls for Technitium.** Sign in once as a Technitium administrator, and the controller makes a user named
+`den-change`, gives it only the rights it needs, on every zone too, and makes its token. It signs the administrator out
+afterwards and never stores that password. Choose **Set up again** after you add a zone. You can also do all of it by hand.
+
 Watching works like this:
 
 - **Technitium DNS** uses a token of a user without rights to change anything. Every 30 seconds the controller asks

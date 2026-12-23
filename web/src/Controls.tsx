@@ -71,13 +71,14 @@ export function GuestActions({ s, g, reload }: { s: System; g: Guest; reload: ()
 export const CredentialFields = ({ fields, values, change, keep }: { fields: CredentialField[]; values: Record<string, string>; change: (v: Record<string, string>) => void; keep?: boolean }) =>
   fields.map(f => (
     <Field key={f.name} label={f.label} help={keep ? 'Leave empty to keep the stored one' : f.help} type={f.secret ? 'password' : 'text'} autoComplete="off" data-1p-ignore spellCheck={false} autoCapitalize="none"
-      value={values[f.name] ?? ''} onChange={e => change({ ...values, [f.name]: e.target.value })} required={!keep} />
+      value={values[f.name] ?? ''} onChange={e => change({ ...values, [f.name]: e.target.value })} required={!keep && !f.optional} />
   ))
 
 /** Turns controls on or off for one system. With start set, the form is open and in view. */
 export function Controls({ s, reload, start }: { s: System; reload: () => Promise<void>; start?: boolean }) {
   const [kind, setKind] = useState<Kind>()
   const [open, setOpen] = useState(false)
+  const [byHand, setByHand] = useState(false)
   const [secrets, setSecrets] = useState<Record<string, string>>({})
   const { busy, error, run, form, clear } = useAction()
   useEffect(() => { void run(async () => setKind((await api<Kind[]>('GET', '/kinds')).find(k => k.id === s.kind))) }, [s.kind]) // eslint-disable-line
@@ -92,8 +93,14 @@ export function Controls({ s, reload, start }: { s: System; reload: () => Promis
   if (!c) return error ? <Note tone="bad">{error}</Note> : null
   const secret = c.fields.some(f => f.secret)
   if (!c.does && !s.status.data?.guests?.length) return null
-  const close = () => { setOpen(false); setSecrets({}); clear(); if (start) location.hash = '#//system/' + s.id }
-  const save = async () => { await api('PUT', `/systems/${s.id}/control`, { secrets }); await reload(); close() }
+  const auto = byHand ? undefined : c.auto
+  const close = () => { setOpen(false); setByHand(false); setSecrets({}); clear(); if (start) location.hash = '#//system/' + s.id }
+  const save = async () => {
+    if (auto) await api('POST', `/systems/${s.id}/control/auto`, { login: secrets })
+    else await api('PUT', `/systems/${s.id}/control`, { secrets })
+    await reload()
+    close()
+  }
   return (
     <Card title="Controls" side={s.control ? <Tag tone="ok">On</Tag> : 'Off'}>
       {!open && <>
@@ -103,18 +110,21 @@ export function Controls({ s, reload, start }: { s: System; reload: () => Promis
             : `${c.does ? c.does[0].toUpperCase() + c.does.slice(1) : 'Start, stop and restart what runs'} on ${s.name}. This needs a second credential, kept apart from the read-only one and locked with your vault passphrase.`}</p>
         {error && <Note tone="bad">{error}</Note>}
         <div className="row">
-          <Button look={s.control ? undefined : 'main'} onClick={() => { clear(); setOpen(true) }}>{s.control ? secret ? 'Replace credential' : 'Change' : 'Turn on controls'}</Button>
+          <Button look={s.control ? undefined : 'main'} onClick={() => { clear(); setOpen(true) }}>{s.control ? c.auto ? 'Set up again' : secret ? 'Replace credential' : 'Change' : 'Turn on controls'}</Button>
           {s.control && <Button disabled={busy} onClick={() => run(async () => { await api('DELETE', `/systems/${s.id}/control`); await reload() })}>Turn off</Button>}
         </div>
       </>}
       {open && (
         <form ref={ref} onSubmit={form(save)}>
-          <ol>{c.setup.map(x => <li key={x}>{x}</li>)}</ol>
-          {c.script && <Script text={c.script} />}
-          <CredentialFields fields={c.fields} values={secrets} change={setSecrets} />
-          {secret && <p className="m">The controller refuses credentials that can do more than it needs.</p>}
+          {auto ? <>
+            <p>{auto.text}</p>
+            {s.url.startsWith('http://') && <Note tone="warn">This system is connected without encryption, so the password crosses your network in the clear.</Note>}
+          </> : <ol>{c.setup.map(x => <li key={x}>{x}</li>)}</ol>}
+          {!auto && c.script && <Script text={c.script} />}
+          <CredentialFields fields={(auto ?? c).fields} values={secrets} change={setSecrets} />
+          {!auto && secret && <p className="m">The controller refuses credentials that can do more than it needs.</p>}
           {error && <Note tone="bad">{error}</Note>}
-          <div className="row"><Button type="submit" look="main" disabled={busy}>{busy ? 'Checking…' : 'Turn on'}</Button><Button onClick={close}>Cancel</Button></div>
+          <div className="row"><Button type="submit" look="main" disabled={busy}>{busy ? auto ? 'Setting up…' : 'Checking…' : auto ? 'Set it up for me' : 'Turn on'}</Button>{c.auto && <Button disabled={busy} onClick={() => { clear(); setSecrets({}); setByHand(!byHand) }}>{auto ? 'Do it by hand' : 'Set it up for me instead'}</Button>}<Button onClick={close}>Cancel</Button></div>
         </form>
       )}
     </Card>
