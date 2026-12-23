@@ -169,8 +169,8 @@ func opnSave(ctx context.Context, c *Client, path string, body any) (id string, 
 	}
 	var why map[string]any
 	_ = json.Unmarshal(a.Validations, &why)
-	for _, v := range why {
-		return "", opnRefusal(short(fmt.Sprint(v)))
+	for field, v := range why {
+		return "", opnRefusal(short(fmt.Sprintf("%v (%s)", v, field)))
 	}
 	return "", opnRefusal("")
 }

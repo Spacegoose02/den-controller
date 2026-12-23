@@ -16,6 +16,11 @@ unset($c->interfaces->wan->blockpriv, $c->interfaces->wan->blockbogons);
 $c->system->webgui->noantilockout = '1';
 unset($c->trigger_initial_wizard);
 
+// The outside has no IPv6, and OPNsense then refuses to save an inside that wants to get it from there.
+foreach (['ipaddrv6', 'subnetv6', 'track6-interface', 'track6-prefix-id'] as $name) {
+    unset($c->interfaces->lan->$name);
+}
+
 // A gateway, because OPNsense only translates addresses on networks that have one.
 $c->interfaces->wan->gateway = 'LAB_WAN';
 $gateways = new OPNsense\Routing\Gateways();
