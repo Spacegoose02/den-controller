@@ -108,6 +108,13 @@ func (r *rig) want(status int, method, path string, body any, edit ...func(*http
 	return out
 }
 
+// trust makes these addresses proxies that name the visitor.
+func (r *rig) trust(nets ...string) {
+	for _, n := range nets {
+		r.s.Proxies = append(r.s.Proxies, netip.MustParsePrefix(n))
+	}
+}
+
 func (r *rig) later(d time.Duration) {
 	r.s.Auth.SetClock(func() time.Time { return time.Now().Add(d) })
 }

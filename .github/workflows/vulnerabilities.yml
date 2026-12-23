@@ -1,0 +1,27 @@
+name: Vulnerabilities
+# Looks for known vulnerabilities in the code this project uses, also when nothing here changes.
+on:
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, check-latest: true }
+      # The web app is embedded, so the Go code only builds once its folder exists.
+      - run: mkdir -p web/dist && touch web/dist/index.html
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - run: npm audit
+        if: always()
+        working-directory: web
+      - run: npm audit
+        if: always()
+        working-directory: apps/test

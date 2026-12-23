@@ -99,6 +99,18 @@ func (x FirewallChange) find(s *FirewallState) (r FirewallRule, ok bool) {
 	return
 }
 
+// mixed reports whether the change names more than what it is about. Then one
+// thing could be checked and logged, and another one changed.
+func (x FirewallChange) mixed() bool {
+	switch {
+	case x.OfNetwork():
+		return x.List != "" || x.Rule != "" || x.Forward != ""
+	case x.OfRule():
+		return x.List != "" || x.Rule != "" && x.Forward != ""
+	}
+	return x.Rule != "" || x.Forward != ""
+}
+
 // Prepare checks a change against what the firewall shows now.
 func (x *FirewallChange) Prepare(s *FirewallState) error {
 	switch {
@@ -108,6 +120,8 @@ func (x *FirewallChange) Prepare(s *FirewallState) error {
 		return errors.New("the undo helper on the firewall isn't ready, so nothing was changed: paste its commands again")
 	case s.Open != nil:
 		return errors.New("another change is still open: keep it or undo it first")
+	case x.mixed():
+		return errors.New("a change can be about one thing only")
 	}
 	if x.OfNetwork() {
 		return x.prepareNetwork(s)

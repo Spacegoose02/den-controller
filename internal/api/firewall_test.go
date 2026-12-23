@@ -304,6 +304,21 @@ func TestFirewall(t *testing.T) {
 		t.Error(out)
 	}
 	settle(200, "keep")
+	// A change is about one thing. Otherwise the log would name one and the
+	// firewall would get another.
+	for _, x := range []map[string]any{
+		{"do": "add", "list": fwList, "address": "192.0.2.7", "forward": fwRule},
+		{"do": "add", "list": fwList, "address": "192.0.2.7", "rule": fwRule},
+		{"do": "off", "rule": fwRule, "forward": fwRule},
+		{"do": "off", "forward": fwRule, "list": fwList},
+		{"do": "off", "forward": fwRule, "network": "lan"},
+	} {
+		o.saved = "untouched"
+		r.want(422, "POST", fw, x)
+		if o.saved != "untouched" || !o.natOn {
+			t.Error("the firewall got a mixed change:", x)
+		}
+	}
 	o.stuck, o.undos = true, 0
 	forward(422, "off")
 	if o.undos != 1 {

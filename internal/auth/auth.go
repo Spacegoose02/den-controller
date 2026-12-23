@@ -5,11 +5,13 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -33,7 +35,9 @@ const (
 )
 
 var (
-	ErrDenied    = errors.New("wrong name, password or code")
+	ErrDenied = errors.New("wrong name, password or code")
+	// ErrHeld is for the activity log only: it says that the password was right.
+	ErrHeld      = errors.New("the password was right, but there were too many wrong codes, so this one wasn't tried. If that wasn't you, change your password")
 	ErrPasskey   = errors.New("that passkey wasn't accepted")
 	ErrNoSession = errors.New("sign in first")
 	ErrSetupCode = errors.New("wrong setup code: it is in the container's log")
@@ -64,6 +68,7 @@ type Auth struct {
 // ceremony is a passkey exchange that has begun and not finished.
 type ceremony struct {
 	kind    string // "register", "login" or "confirm"
+	from    string // who began a login
 	session int64
 	name    string
 	data    webauthn.SessionData
@@ -234,7 +239,14 @@ func (a *Auth) Login(ip, name, password, code string) (*User, error) {
 	}
 	// Setup was interrupted before a second factor was added: let the owner
 	// in, but the API allows nothing except adding one.
+	account := fmt.Sprintf("codes of account %d", u.ID)
 	if u.HasFactor() {
+		// Whoever has the password could try codes from many addresses, so
+		// they are counted for the account too. Only the right password gets
+		// this far, so a stranger can't lock the owner out with it.
+		if a.limit.begin(account) > 0 {
+			return nil, ErrHeld
+		}
 		ok, err := a.factor(u, code)
 		if err != nil {
 			return nil, err
@@ -243,6 +255,7 @@ func (a *Auth) Login(ip, name, password, code string) (*User, error) {
 			return nil, ErrDenied
 		}
 	}
+	a.limit.clear(account)
 	a.limit.clear(ip)
 	return u, nil
 }
@@ -280,12 +293,15 @@ func (a *Auth) StartSession(u *User, ip, agent string) (string, error) {
 	if len(agent) > 200 {
 		agent = agent[:200]
 	}
+	// Chats, terminals and the open vault go by this number, so it must not be
+	// used twice, as SQLite's own numbers can be. JavaScript takes 53 bits.
+	id := int64(binary.BigEndian.Uint64(randomBytes(8))>>11) | 1
 	now := a.now().Unix()
 	if _, err := a.db.Exec(`DELETE FROM sessions WHERE seen_at<? OR created_at<?`, now-int64(IdleFor.Seconds()), now-int64(SessionFor.Seconds())); err != nil {
 		return "", err
 	}
-	_, err := a.db.Exec(`INSERT INTO sessions (hash,user_id,agent,ip,created_at,seen_at,confirmed_at) VALUES (?,?,?,?,?,?,?)`,
-		sha(tok), u.ID, agent, ip, now, now, now)
+	_, err := a.db.Exec(`INSERT INTO sessions (id,hash,user_id,agent,ip,created_at,seen_at,confirmed_at) VALUES (?,?,?,?,?,?,?,?)`,
+		id, sha(tok), u.ID, agent, ip, now, now, now)
 	return tok, err
 }
 
@@ -531,18 +547,37 @@ func (a *Auth) RemovePasskey(s *Session, id int64) error {
 	return err
 }
 
+// Anyone can begin a sign-in, so only this many are kept, for one address and
+// in all.
+const (
+	maxPendingEach = 20
+	maxPending     = 1000
+)
+
 func (a *Auth) remember(c ceremony) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := a.now()
+	var all, same []string
 	for k, v := range a.pending {
-		if now.After(v.until) {
+		switch {
+		case now.After(v.until):
 			delete(a.pending, k)
+		case v.kind == "login":
+			all = append(all, k)
+			if v.from == c.from {
+				same = append(same, k)
+			}
 		}
 	}
-	// Anyone can start a sign-in, so keep the list from growing without end.
-	if len(a.pending) >= 1000 {
-		clear(a.pending)
+	if c.kind == "login" {
+		drop := same
+		if len(same) < maxPendingEach {
+			drop = all
+		}
+		if len(same) >= maxPendingEach || len(all) >= maxPending {
+			delete(a.pending, slices.MinFunc(drop, func(x, y string) int { return a.pending[x].until.Compare(a.pending[y].until) }))
+		}
 	}
 	c.until = now.Add(5 * time.Minute)
 	id := base64.RawURLEncoding.EncodeToString(randomBytes(24))
@@ -597,11 +632,11 @@ func (a *Auth) FinishPasskey(s *Session, id string, r *http.Request) ([]string, 
 }
 
 // BeginAssertion starts a sign-in (s is nil) or a confirmation of a risky action.
-func (a *Auth) BeginAssertion(s *Session) (id string, options any, err error) {
+func (a *Auth) BeginAssertion(s *Session, ip string) (id string, options any, err error) {
 	if a.wa == nil {
 		return "", nil, ErrNoRP
 	}
-	c := ceremony{kind: "login"}
+	c := ceremony{kind: "login", from: bucket(ip)}
 	var opt *protocol.CredentialAssertion
 	var data *webauthn.SessionData
 	if s == nil {
@@ -669,4 +704,9 @@ func (a *Auth) Gate(ip string) (ok func(), err error) {
 }
 
 // SetClock replaces the clock in tests.
-func (a *Auth) SetClock(now func() time.Time) { a.now = now }
+func (a *Auth) SetClock(now func() time.Time) {
+	a.now = now
+	a.limit.mu.Lock()
+	defer a.limit.mu.Unlock()
+	a.limit.now = now
+}
