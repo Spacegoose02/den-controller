@@ -136,7 +136,11 @@ try {
   console.log('ok: the second start went straight there')
 } catch (e) {
   try { picture('android-failed.png') } catch { /* the emulator may be gone */ }
-  writeFileSync(join(shots, 'logcat.txt'), adb('logcat', '-d'))
+  const all = adb('logcat', '-d')
+  writeFileSync(join(shots, 'logcat.txt'), all)
+  console.log('in front:', sh('dumpsys activity activities | grep -m3 ResumedActivity'))
+  console.log('on screen:', [...screen().matchAll(/(?:text|content-desc)="([^"]+)"/g)].map(m => m[1]).join(' | '))
+  console.log(all.split('\n').filter(l => /AndroidRuntime|TWALauncher|TwaLauncher|OriginVerif|AssetLink|spacegoose02|CertPath|cr_(CustomTab|Trusted)/.test(l)).slice(-60).join('\n'))
   writeFileSync(join(shots, 'controller.txt'), log.replace(/setup code: \S+/, 'setup code: (hidden)'))
   throw e
 } finally {

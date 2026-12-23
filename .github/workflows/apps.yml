@@ -141,6 +141,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: pictures-Android, path: shots }
+      - name: TEMPORARY pictures in the log
+        if: always()
+        run: |
+          sudo apt-get install -y -qq imagemagick >/dev/null
+          for f in shots/*.png; do echo "PIC $f"; convert "$f" -resize 360x -quality 60 jpg:- | base64 -w0; echo; done
 
   # Publishes a version once. If the signing key was added later, the Android app joins that release.
   release:
